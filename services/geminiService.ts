@@ -10,11 +10,21 @@ const getAiClient = () => {
   return new GoogleGenAI({ apiKey });
 };
 
-// Helper to clean JSON string from potential Markdown code blocks
+// Helper to clean JSON string from potential Markdown code blocks or extra text
 const cleanJsonString = (str: string) => {
   if (!str) return "{}";
-  // Remove ```json and ``` wrapping
-  let cleaned = str.replace(/^```json\s*/, "").replace(/^```\s*/, "").replace(/\s*```$/, "");
+  
+  // First, try to remove markdown code blocks wrappers
+  let cleaned = str.replace(/```json\s*/g, "").replace(/```\s*/g, "");
+
+  // Find the first '{' and the last '}' to extract the JSON object
+  const firstOpen = cleaned.indexOf('{');
+  const lastClose = cleaned.lastIndexOf('}');
+  
+  if (firstOpen !== -1 && lastClose !== -1) {
+    return cleaned.substring(firstOpen, lastClose + 1);
+  }
+  
   return cleaned;
 };
 
@@ -80,8 +90,8 @@ export const generateGoalPlan = async (goal: string, deadline: string, lang: 'en
     const systemInstruction = "You are an experienced productivity coach. Your task is to break goals down into concrete steps and schedule them up to the deadline. You must provide titles in both English and German.";
 
     const prompt = lang === 'de' 
-      ? `Ich habe ein Ziel: "${goal}". Heute ist ${todayStr}. Die Deadline ist: ${deadline}. Erstelle einen detaillierten Plan mit ausreichend vielen Schritten, die über den gesamten Zeitraum bis zur Deadline verteilt sind. Gib ein JSON-Objekt mit einem 'steps'-Array zurück. Jeder Schritt benötigt 'title_en' (Englisch), 'title_de' (Deutsch) und 'daysFromNow'.`
-      : `I have a goal: "${goal}". Today is ${todayStr}. The deadline is: ${deadline}. Create a detailed plan with enough steps distributed across the entire period until the deadline. Return a JSON object with a 'steps' array. Each step needs 'title_en' (English), 'title_de' (German), and 'daysFromNow'.`;
+      ? `Ich habe ein Ziel: "${goal}". Heute ist ${todayStr}. Die Deadline ist: ${deadline}. Erstelle einen detaillierten Plan mit ausreichend vielen Schritten, die über den gesamten Zeitraum bis zur Deadline verteilt sind. Gib ein JSON-Objekt mit einem 'steps'-Array zurück. Jeder Schritt benötigt 'title_en' (Englisch), 'title_de' (Deutsch) und 'daysFromNow' (Integer, Tage von heute).`
+      : `I have a goal: "${goal}". Today is ${todayStr}. The deadline is: ${deadline}. Create a detailed plan with enough steps distributed across the entire period until the deadline. Return a JSON object with a 'steps' array. Each step needs 'title_en' (English), 'title_de' (German), and 'daysFromNow' (Integer, days from today).`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',

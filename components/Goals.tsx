@@ -16,6 +16,9 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
   const [title, setTitle] = useState('');
   const [deadline, setDeadline] = useState('');
   const [generating, setGenerating] = useState(false);
+  
+  // State to manage input type for proper placeholder display on all devices
+  const [dateInputType, setDateInputType] = useState<'text' | 'date'>('text');
 
   // Editing state
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
@@ -94,7 +97,9 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
     if (plan.steps && Array.isArray(plan.steps)) {
       const aiTasks = plan.steps.map((step: any, index: number) => {
         // Use AI provided offset, or fallback to sequential days if missing
-        const daysOffset = typeof step.daysFromNow === 'number' ? step.daysFromNow : index + 1;
+        // Handle string numbers safely
+        const parsedDays = Number(step.daysFromNow);
+        const daysOffset = !isNaN(parsedDays) ? parsedDays : index + 1;
         
         let taskDate = new Date();
         taskDate.setDate(taskDate.getDate() + daysOffset);
@@ -228,7 +233,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
         <h3 className="text-xl font-bold mb-2">Dream Big!</h3>
         <p className="opacity-90 text-sm mb-6">Set a goal, pick a deadline, and let AI break it down into daily steps for you.</p>
         
-        <div className="space-y-3">
+        <div className="space-y-4">
           <input
             type="text"
             value={title}
@@ -237,19 +242,22 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
             className="w-full p-4 rounded-xl bg-white/20 backdrop-blur-sm border border-white/30 placeholder-white/60 text-white focus:outline-none focus:ring-2 focus:ring-white"
           />
           
-          <div className="flex gap-3 items-center">
-            <div className="relative flex-1 min-w-0">
+          <div className="flex flex-col sm:flex-row gap-4 items-stretch sm:items-center">
+            <div className="relative flex-1 min-w-0 group">
                 <input
-                    type="date"
+                    type={deadline || dateInputType === 'date' ? 'date' : 'text'}
+                    onFocus={() => setDateInputType('date')}
+                    onBlur={() => !deadline && setDateInputType('text')}
                     value={deadline}
                     onChange={(e) => setDeadline(e.target.value)}
-                    className="w-full p-3 rounded-xl bg-white/20 backdrop-blur-sm border border-white/30 focus:outline-none focus:ring-2 focus:ring-white"
+                    className="w-full p-3 rounded-xl bg-white/20 backdrop-blur-sm border border-white/30 focus:outline-none focus:ring-2 focus:ring-white h-[48px]"
                     style={{ 
-                      color: !deadline ? 'transparent' : 'white',
+                      color: 'white',
                       colorScheme: 'dark'
                     }}
                 />
-                {!deadline && (
+                {/* Custom Placeholder: Only visible when empty and NOT in date mode */}
+                {!deadline && dateInputType === 'text' && (
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-white/60 pointer-events-none text-sm whitespace-nowrap overflow-hidden text-ellipsis max-w-[90%]">
                         {t.deadlinePlaceholder}
                     </span>
@@ -259,7 +267,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
             <button 
                 onClick={handleCreateGoal}
                 disabled={generating || !title || !deadline}
-                className="bg-white text-boss-primary h-[48px] px-4 rounded-xl font-bold shadow-sm disabled:opacity-50 flex items-center justify-center hover:bg-opacity-90 transition-all shrink-0"
+                className="bg-white text-boss-primary h-[48px] px-6 rounded-xl font-bold shadow-sm disabled:opacity-50 flex items-center justify-center hover:bg-opacity-90 transition-all shrink-0"
             >
                 {generating ? <Wand2 className="w-6 h-6 animate-spin" /> : <ArrowRight className="w-6 h-6" />}
             </button>
