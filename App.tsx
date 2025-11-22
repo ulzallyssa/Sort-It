@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { LayoutDashboard, Dumbbell, UtensilsCrossed, Calendar as CalIcon, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import { Workout, Meal, Task, Goal, Language, Theme, WorkoutPlan, NutritionGoals, MoodEntry, User, ShoppingItem } from './types';
@@ -88,7 +88,90 @@ const App: React.FC = () => {
     } else {
       document.documentElement.classList.remove('dark');
     }
+
+    // Update PWA status bar color
+    const metaTags = document.querySelectorAll('meta[name="theme-color"]');
+    const color = theme === 'dark' ? '#0F172A' : '#F8FAFC';
+    
+    metaTags.forEach(tag => {
+      tag.setAttribute('content', color);
+      tag.removeAttribute('media');
+    });
+    
+    if (metaTags.length === 0) {
+       const tag = document.createElement('meta');
+       tag.name = 'theme-color';
+       tag.content = color;
+       document.head.appendChild(tag);
+    }
   }, [theme]);
+
+  // Notification Poller
+  useEffect(() => {
+    if (!('Notification' in window)) return;
+
+    const interval = setInterval(() => {
+      const now = new Date();
+      tasks.forEach(task => {
+        if (!task.reminder || task.reminder === 'none' || task.completed) return;
+        if (!task.date) return;
+
+        // Determine event time
+        const eventTime = new Date(task.date);
+        if (task.time) {
+            const [h, m] = task.time.split(':');
+            eventTime.setHours(Number(h), Number(m), 0, 0);
+        } else if (task.allDay) {
+            // All day reminders usually at 9AM
+            eventTime.setHours(9, 0, 0, 0);
+        }
+
+        // If it's a recurring task, we need to check if it happens TODAY
+        // Simplified: Only notifying for the base date or if recurrence logic matches today
+        // For robust recurring notifications, we'd need deeper logic.
+        // Here we just check if today matches the recurrence rule.
+        let isTodayEvent = false;
+        if (task.repeat === 'daily') isTodayEvent = true;
+        else if (task.repeat === 'weekly') isTodayEvent = now.getDay() === eventTime.getDay();
+        else if (task.repeat === 'monthly') isTodayEvent = now.getDate() === eventTime.getDate();
+        else if (task.repeat === 'yearly') isTodayEvent = now.getMonth() === eventTime.getMonth() && now.getDate() === eventTime.getDate();
+        else if (!task.repeat || task.repeat === 'none') {
+            // Non-recurring: must match date
+            isTodayEvent = now.toDateString() === eventTime.toDateString();
+        }
+
+        if (!isTodayEvent) return;
+
+        // Calculate trigger time based on reminder setting
+        // Since we normalized eventTime to "today" conceptually for recurring, we use 'now' date components combined with eventTime hours
+        const todayEventTime = new Date(now);
+        todayEventTime.setHours(eventTime.getHours(), eventTime.getMinutes(), 0, 0);
+
+        let triggerTime = new Date(todayEventTime);
+        if (task.reminder === '1h_before') triggerTime.setHours(triggerTime.getHours() - 1);
+        else if (task.reminder === '1d_before') triggerTime.setDate(triggerTime.getDate() - 1);
+
+        // Check if we are within the minute of the trigger time
+        const diff = Math.abs(now.getTime() - triggerTime.getTime());
+        if (diff < 60000) { // Within 1 minute
+            // Check if already notified to avoid spam? 
+            // Basic implementation: rely on browser throttling or just fire.
+            // To properly dedup, we'd need a 'lastNotified' timestamp on the task or local state.
+            // For this demo, we assume browser handles spam or it fires once per minute max.
+             if (Notification.permission === 'granted') {
+                 // Use a tag to prevent duplicate notifications for the same task in the same time window
+                 new Notification(task.title, {
+                     body: `Reminder: ${task.title} is coming up!`,
+                     icon: '/icon.png',
+                     tag: `task-${task.id}-${triggerTime.getTime()}` 
+                 });
+             }
+        }
+      });
+    }, 60000); // Check every minute
+
+    return () => clearInterval(interval);
+  }, [tasks]);
 
   // Auth Handlers
   const handleLogin = (userData: User) => {
@@ -106,7 +189,6 @@ const App: React.FC = () => {
     setUser(updatedUser);
     localStorage.setItem('user_session', JSON.stringify(updatedUser));
     
-    // Also update the user in the registered_users list so login persists the change
     const existingUsersStr = localStorage.getItem('registered_users');
     if (existingUsersStr) {
         const existingUsers = JSON.parse(existingUsersStr);
@@ -250,7 +332,6 @@ const App: React.FC = () => {
     }
   };
 
-  // If not authenticated, show Auth screen
   if (!user) {
     return <Auth onLogin={handleLogin} />;
   }
@@ -258,8 +339,8 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen max-w-md mx-auto bg-boss-light dark:bg-boss-darkbg relative overflow-hidden shadow-2xl transition-colors duration-300">
       
-      {/* Header - Cleaned up */}
-      <header className="p-6 flex justify-between items-center sticky top-0 z-50 bg-boss-light/90 dark:bg-boss-darkbg/90 backdrop-blur-xl border-b border-boss-secondary/10 dark:border-zinc-800">
+      {/* Header */}
+      <header className="p-6 flex justify-between items-center sticky top-0 z-50 bg-boss-light/90 dark:bg-boss-darkbg/90 backdrop-blur-xl">
         <h1 className="text-xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-boss-primary to-boss-dark dark:to-boss-secondary">
           SORT-IT
         </h1>
@@ -272,7 +353,6 @@ const App: React.FC = () => {
         </button>
       </header>
 
-      {/* Profile Modal with Settings & Data Management */}
       {showProfile && (
         <Profile 
             user={user} 
@@ -289,12 +369,10 @@ const App: React.FC = () => {
         />
       )}
 
-      {/* Main Content */}
       <main className="px-6 pb-24 min-h-[80vh]">
         {renderContent()}
       </main>
 
-      {/* Bottom Nav */}
       <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white dark:bg-boss-darkcard border-t border-boss-secondary/30 dark:border-zinc-800 px-6 py-4 flex justify-between items-center z-40 rounded-t-3xl shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.1)] pb-6">
         {navItems.map((item) => {
             const Icon = item.icon;

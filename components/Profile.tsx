@@ -37,9 +37,9 @@ const Profile: React.FC<ProfileProps> = ({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-        // Limit file size to 2MB
-        if (file.size > 2 * 1024 * 1024) {
-            alert("File size too large. Please upload an image smaller than 2MB.");
+        // Limit file size to 10MB
+        if (file.size > 10 * 1024 * 1024) {
+            alert("File size too large. Please upload an image smaller than 10MB.");
             return;
         }
 

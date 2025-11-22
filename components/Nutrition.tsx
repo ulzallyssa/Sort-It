@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { format, addDays, addWeeks, addMonths, isSameDay, isSameMonth, isSameWeek, isWithinInterval, getDaysInMonth, isToday, isYesterday, isTomorrow } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
-import { Camera, Loader2, CheckCircle, Sparkles, Keyboard, Bot, Plus, Pencil, Save, X, Coffee, Utensils, Moon, Apple, ChevronRight, Trash2, ChevronLeft, RotateCcw, GlassWater, ShoppingCart, Check } from 'lucide-react';
+import { Camera, Loader2, CheckCircle, Sparkles, Keyboard, Bot, Plus, Pencil, Save, X, Coffee, Utensils, Moon, Apple, ChevronRight, Trash2, ChevronLeft, RotateCcw, GlassWater, ShoppingCart, Check, AlertCircle } from 'lucide-react';
 import { Meal, NutritionGoals, MealCategory, ShoppingItem } from '../types';
 import { analyzeMeal } from '../services/geminiService';
 
@@ -56,6 +56,7 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
   const [imageBase64, setImageBase64] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   // Manual Mode State
   const [entryMode, setEntryMode] = useState<'ai' | 'manual'>('ai');
@@ -119,7 +120,8 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
       addItem: "Add to list",
       noItems: "Your list is empty.",
       clearChecked: "Clear checked",
-      items: "items"
+      items: "items",
+      aiError: "Could not analyze food. Please try again.",
     },
     de: {
       title: "Ernährung",
@@ -162,7 +164,8 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
       addItem: "Hinzufügen",
       noItems: "Deine Liste ist leer.",
       clearChecked: "Erledigte löschen",
-      items: "Artikel"
+      items: "Artikel",
+      aiError: "Konnte Essen nicht analysieren. Bitte erneut versuchen."
     }
   };
 
@@ -249,6 +252,7 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
   const handleAnalyze = async () => {
     if ((!description && !imageBase64) || !activeSection) return;
     setLoading(true);
+    setAiError(null);
     try {
       const result = await analyzeMeal(description, imageBase64 || undefined);
       if (result) {
@@ -267,9 +271,12 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
         setDescription('');
         setImageBase64(null);
         setIsAddingFood(false);
+      } else {
+        setAiError(t.aiError);
       }
     } catch (error) {
       console.error(error);
+      setAiError(t.aiError);
     } finally {
       setLoading(false);
     }
@@ -907,6 +914,14 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
 
                             {entryMode === 'ai' && !editingMealId ? (
                                 <div className="space-y-4">
+                                    {/* Error Message */}
+                                    {aiError && (
+                                        <div className="bg-red-50 dark:bg-red-900/20 text-red-500 p-3 rounded-xl text-xs font-bold flex items-center gap-2 animate-in shake">
+                                            <AlertCircle size={16} />
+                                            {aiError}
+                                        </div>
+                                    )}
+
                                     <div className="relative">
                                         <textarea
                                             value={description}

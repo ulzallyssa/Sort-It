@@ -31,7 +31,7 @@ interface DashboardProps {
 }
 
 const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, moods, onUpdateTasks, onUpdateMood, lang }) => {
-  const [viewMode, setViewMode] = useState<'day' | 'week' | 'month'>('week');
+  const [viewMode, setViewMode] = useState<'day' | 'week' | 'month'>('day');
   const [currentDate, setCurrentDate] = useState(new Date());
 
   const locale = lang === 'de' ? de : enUS;
@@ -157,16 +157,52 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
         return isSameMonth(d, currentDate);
     };
 
+    // Helper for task recurrence visibility
+    const isTaskVisible = (task: Task) => {
+        // For Day view, use precise recurrence check
+        if (viewMode === 'day') {
+             const current = new Date(currentDate);
+             current.setHours(0,0,0,0);
+             const start = new Date(task.date);
+             start.setHours(0,0,0,0);
+             
+             if (current.getTime() < start.getTime()) return false;
+
+             if (!task.repeat || task.repeat === 'none') {
+                 if (task.endDate) {
+                    const end = new Date(task.endDate);
+                    end.setHours(0,0,0,0);
+                    return current.getTime() >= start.getTime() && current.getTime() <= end.getTime();
+                 }
+                 return isSameDay(current, start);
+             }
+
+             if (task.repeat === 'daily') return true;
+             if (task.repeat === 'weekly') return current.getDay() === start.getDay();
+             if (task.repeat === 'monthly') return current.getDate() === start.getDate();
+             if (task.repeat === 'yearly') return current.getMonth() === start.getMonth() && current.getDate() === start.getDate();
+             return false;
+        }
+        
+        // For Week/Month views, check if the task occurs AT ALL in the range
+        // This is a simplified check: if it repeats, we assume it occurs.
+        // A more precise check would iterate days, but for overview this is acceptable.
+        if (task.repeat && task.repeat !== 'none') {
+            const start = new Date(task.date);
+            const intervalEnd = viewMode === 'week' ? endOfWeek(currentDate, {weekStartsOn:1}) : endOfWeek(currentDate); // rough end
+            // If task starts before the end of the interval, it likely occurs
+            return start <= intervalEnd; 
+        }
+        
+        return isInRange(task.date);
+    };
+
     return {
         workouts: workouts.filter(w => isInRange(w.date)),
         meals: meals.filter(m => isInRange(m.date)),
-        tasks: tasks.filter(t => isInRange(t.date)).sort((a, b) => {
-             // Sort by completed status first (incomplete first)
+        tasks: tasks.filter(t => isTaskVisible(t)).sort((a, b) => {
              if (a.completed !== b.completed) return a.completed ? 1 : -1;
-             // Then by time if available
              if (a.time && b.time) return a.time.localeCompare(b.time);
-             if (a.time) return -1;
-             if (b.time) return 1;
              return 0;
         })
     };

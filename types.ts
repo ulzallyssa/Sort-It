@@ -54,12 +54,19 @@ export interface ShoppingItem {
   completed: boolean;
 }
 
+export type RepeatFrequency = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+export type ReminderOption = 'none' | 'at_event' | '1h_before' | '1d_before';
+
 export interface Task {
   id: string;
   title: string;
   completed: boolean;
-  date: Date;
+  date: Date; // Acts as Start Date
+  endDate?: Date;
+  allDay?: boolean;
   time?: string;
+  repeat?: RepeatFrequency;
+  reminder?: ReminderOption;
   isRecurring?: boolean;
   translations?: {
     en?: string;
