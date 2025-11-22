@@ -1,8 +1,7 @@
-
 import React, { useState } from 'react';
 import { format, addMonths, endOfMonth, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isToday, addWeeks, addDays } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
-import { Check, Plus, Trash2, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, Repeat, X, Bell } from 'lucide-react';
+import { Check, Plus, Trash2, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, Repeat, X } from 'lucide-react';
 import { Task } from '../types';
 
 // Polyfills for missing date-fns exports
@@ -49,7 +48,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
   
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [showRecurrenceOptions, setShowRecurrenceOptions] = useState(false);
   const [eventForm, setEventForm] = useState({
     title: '',
     allDay: false,
@@ -75,7 +73,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
         endTime: format(new Date(new Date().getTime() + 3600000), 'HH:mm'),
         recurrence: 'none'
     });
-    setShowRecurrenceOptions(false);
     setIsModalOpen(true);
   };
 
@@ -377,146 +374,142 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
             </div>
        </div>
 
-       {/* Floating Action Button */}
-       <button 
-          onClick={handleOpenModal}
-          className="fixed bottom-32 right-6 w-14 h-14 bg-boss-primary text-white rounded-full shadow-xl shadow-boss-primary/30 flex items-center justify-center z-30 hover:scale-110 transition-transform active:scale-95"
-       >
-          <Plus size={28} />
-       </button>
+       {/* Floating Action Button - Fixed Wrapper for alignment */}
+       <div className="fixed bottom-32 left-0 right-0 z-30 pointer-events-none flex justify-end max-w-md mx-auto px-6">
+           <button 
+              onClick={handleOpenModal}
+              className="w-14 h-14 bg-boss-primary text-white rounded-full shadow-xl shadow-boss-primary/30 flex items-center justify-center hover:scale-110 transition-transform active:scale-95 pointer-events-auto"
+           >
+              <Plus size={28} />
+           </button>
+       </div>
 
        {/* NEW EVENT MODAL (App Style) */}
        {isModalOpen && (
-         <div className="fixed inset-0 z-[100] bg-boss-light dark:bg-boss-darkbg flex flex-col animate-in slide-in-from-bottom-full duration-300">
+         <div className="fixed inset-0 z-[100] flex justify-center pointer-events-none">
+             {/* Backdrop for desktop centering */}
+             <div className="absolute inset-0 bg-black/50 backdrop-blur-sm pointer-events-auto" onClick={() => setIsModalOpen(false)}></div>
+             
+             {/* Modal Content Container - constrained to max-w-md */}
+             <div className="w-full max-w-md h-full bg-boss-light dark:bg-boss-darkbg flex flex-col animate-in slide-in-from-bottom-full duration-300 pointer-events-auto shadow-2xl relative">
             
-            {/* Modal Header */}
-            <div className="flex justify-between items-center px-6 py-6 bg-white dark:bg-boss-darkcard shadow-sm border-b border-zinc-100 dark:border-zinc-800 z-10">
-                <button 
-                    onClick={() => setIsModalOpen(false)}
-                    className="w-10 h-10 bg-zinc-100 dark:bg-zinc-800 rounded-full flex items-center justify-center text-boss-muted hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
-                >
-                    <X size={20} />
-                </button>
-                <h3 className="font-bold text-xl text-boss-dark dark:text-white">{t.newEvent}</h3>
-                <button 
-                    onClick={handleSaveEvent}
-                    className="w-10 h-10 bg-boss-primary rounded-full flex items-center justify-center text-white hover:bg-blue-600 transition-colors shadow-lg shadow-boss-primary/20"
-                >
-                    <Check size={20} />
-                </button>
-            </div>
-
-            {/* Content */}
-            <div className="flex-1 overflow-y-auto px-6 pt-6 pb-20 space-y-6 bg-boss-light dark:bg-boss-darkbg">
-                
-                {/* Title Input */}
-                <div className="bg-white dark:bg-boss-darkcard rounded-2xl p-4 shadow-sm border border-boss-secondary/20 dark:border-zinc-800">
-                    <input 
-                        value={eventForm.title}
-                        onChange={e => setEventForm({...eventForm, title: e.target.value})}
-                        placeholder={t.titlePlaceholder}
-                        className="w-full bg-transparent text-boss-dark dark:text-white text-xl placeholder:text-boss-muted focus:outline-none font-bold"
-                        autoFocus
-                    />
+                {/* Modal Header */}
+                <div className="flex justify-between items-center px-6 py-6 bg-white dark:bg-boss-darkcard shadow-sm border-b border-zinc-100 dark:border-zinc-800 z-10">
+                    <button 
+                        onClick={() => setIsModalOpen(false)}
+                        className="w-10 h-10 bg-zinc-100 dark:bg-zinc-800 rounded-full flex items-center justify-center text-boss-muted hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+                    >
+                        <X size={20} />
+                    </button>
+                    <h3 className="font-bold text-xl text-boss-dark dark:text-white">{t.newEvent}</h3>
+                    <button 
+                        onClick={handleSaveEvent}
+                        className="w-10 h-10 bg-boss-primary rounded-full flex items-center justify-center text-white hover:bg-blue-600 transition-colors shadow-lg shadow-boss-primary/20"
+                    >
+                        <Check size={20} />
+                    </button>
                 </div>
 
-                {/* Time Section */}
-                <div className="bg-white dark:bg-boss-darkcard rounded-2xl overflow-hidden shadow-sm border border-boss-secondary/20 dark:border-zinc-800 divide-y divide-zinc-100 dark:divide-zinc-800">
-                    {/* All Day Toggle */}
-                    <div className="p-4 flex justify-between items-center">
-                        <span className="text-boss-dark dark:text-white font-medium">{t.allDay}</span>
-                        <Switch 
-                            checked={eventForm.allDay} 
-                            onChange={v => setEventForm({...eventForm, allDay: v})} 
+                {/* Content */}
+                <div className="flex-1 overflow-y-auto px-6 pt-6 pb-20 space-y-6 bg-boss-light dark:bg-boss-darkbg">
+                    
+                    {/* Title Input */}
+                    <div className="bg-white dark:bg-boss-darkcard rounded-2xl p-4 shadow-sm border border-boss-secondary/20 dark:border-zinc-800">
+                        <input 
+                            value={eventForm.title}
+                            onChange={e => setEventForm({...eventForm, title: e.target.value})}
+                            placeholder={t.titlePlaceholder}
+                            className="w-full bg-transparent text-boss-dark dark:text-white text-xl placeholder:text-boss-muted focus:outline-none font-bold"
+                            autoFocus
                         />
                     </div>
 
-                    {/* Starts */}
-                    <div className="p-4 flex justify-between items-center">
-                        <span className="text-boss-dark dark:text-white font-medium">{t.starts}</span>
-                        <div className="flex gap-2">
-                            <input 
-                                type="date"
-                                value={eventForm.startDate}
-                                onChange={e => setEventForm({...eventForm, startDate: e.target.value})}
-                                className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
+                    {/* Time Section */}
+                    <div className="bg-white dark:bg-boss-darkcard rounded-2xl overflow-hidden shadow-sm border border-boss-secondary/20 dark:border-zinc-800 divide-y divide-zinc-100 dark:divide-zinc-800">
+                        {/* All Day Toggle */}
+                        <div className="p-4 flex justify-between items-center">
+                            <span className="text-boss-dark dark:text-white font-medium">{t.allDay}</span>
+                            <Switch 
+                                checked={eventForm.allDay} 
+                                onChange={v => setEventForm({...eventForm, allDay: v})} 
                             />
-                            {!eventForm.allDay && (
+                        </div>
+
+                        {/* Starts */}
+                        <div className="p-4 flex justify-between items-center">
+                            <span className="text-boss-dark dark:text-white font-medium">{t.starts}</span>
+                            <div className="flex gap-2">
                                 <input 
-                                    type="time"
-                                    value={eventForm.startTime}
-                                    onChange={e => setEventForm({...eventForm, startTime: e.target.value})}
+                                    type="date"
+                                    value={eventForm.startDate}
+                                    onChange={e => setEventForm({...eventForm, startDate: e.target.value})}
                                     className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
                                 />
-                            )}
+                                {!eventForm.allDay && (
+                                    <input 
+                                        type="time"
+                                        value={eventForm.startTime}
+                                        onChange={e => setEventForm({...eventForm, startTime: e.target.value})}
+                                        className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
+                                    />
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Ends */}
+                        <div className="p-4 flex justify-between items-center">
+                            <span className="text-boss-dark dark:text-white font-medium">{t.ends}</span>
+                            <div className="flex gap-2">
+                                <input 
+                                    type="date"
+                                    value={eventForm.endDate}
+                                    onChange={e => setEventForm({...eventForm, endDate: e.target.value})}
+                                    className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
+                                />
+                                {!eventForm.allDay && (
+                                    <input 
+                                        type="time"
+                                        value={eventForm.endTime}
+                                        onChange={e => setEventForm({...eventForm, endTime: e.target.value})}
+                                        className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
+                                    />
+                                )}
+                            </div>
                         </div>
                     </div>
 
-                    {/* Ends */}
-                    <div className="p-4 flex justify-between items-center">
-                        <span className="text-boss-dark dark:text-white font-medium">{t.ends}</span>
-                        <div className="flex gap-2">
-                            <input 
-                                type="date"
-                                value={eventForm.endDate}
-                                onChange={e => setEventForm({...eventForm, endDate: e.target.value})}
-                                className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
-                            />
-                            {!eventForm.allDay && (
-                                <input 
-                                    type="time"
-                                    value={eventForm.endTime}
-                                    onChange={e => setEventForm({...eventForm, endTime: e.target.value})}
-                                    className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
-                                />
-                            )}
-                        </div>
-                    </div>
-                </div>
-
-                {/* Recurrence Section */}
-                <div className="bg-white dark:bg-boss-darkcard rounded-2xl overflow-hidden shadow-sm border border-boss-secondary/20 dark:border-zinc-800 transition-all">
-                    <button 
-                        type="button"
-                        onClick={() => setShowRecurrenceOptions(!showRecurrenceOptions)}
-                        className="w-full p-4 flex justify-between items-center bg-white dark:bg-boss-darkcard"
-                    >
-                        <span className="text-boss-dark dark:text-white font-medium">{t.repeat}</span>
-                        <div className="flex items-center gap-2">
-                            <span className="text-boss-muted text-sm font-bold">
-                                {eventForm.recurrence === 'none' ? t.never : 
-                                 eventForm.recurrence === 'daily' ? t.daily : 
-                                 eventForm.recurrence === 'weekly' ? t.weekly : 
-                                 t.monthly}
+                    {/* Recurrence Section - Native Select Overlay */}
+                    <div className="bg-white dark:bg-boss-darkcard rounded-2xl overflow-hidden shadow-sm border border-boss-secondary/20 dark:border-zinc-800 relative group">
+                        <div className="flex justify-between items-center p-4">
+                            <span className="text-boss-dark dark:text-white font-medium flex items-center gap-2">
+                                <Repeat size={18} className="text-boss-muted" />
+                                {t.repeat}
                             </span>
-                            <ChevronRight size={16} className={`text-boss-muted transition-transform duration-200 ${showRecurrenceOptions ? 'rotate-90' : ''}`} />
+                            <div className="flex items-center gap-2">
+                                <span className="text-boss-primary font-bold text-sm">
+                                    {eventForm.recurrence === 'none' ? t.never : 
+                                    eventForm.recurrence === 'daily' ? t.daily : 
+                                    eventForm.recurrence === 'weekly' ? t.weekly : 
+                                    t.monthly}
+                                </span>
+                                <ChevronRight size={16} className="text-boss-muted" />
+                            </div>
                         </div>
-                    </button>
-                    
-                    {showRecurrenceOptions && (
-                        <div className="border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/30">
-                            {[
-                                { val: 'none', label: t.never },
-                                { val: 'daily', label: t.daily },
-                                { val: 'weekly', label: t.weekly },
-                                { val: 'monthly', label: t.monthly }
-                            ].map((opt) => (
-                                <button 
-                                    key={opt.val}
-                                    onClick={() => {
-                                        setEventForm({ ...eventForm, recurrence: opt.val as any });
-                                        setShowRecurrenceOptions(false);
-                                    }}
-                                    className="w-full p-3 px-4 flex justify-between items-center text-sm text-boss-dark dark:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors border-b border-zinc-100 dark:border-zinc-800 last:border-0"
-                                >
-                                    <span className={eventForm.recurrence === opt.val ? 'font-bold text-boss-primary' : ''}>{opt.label}</span>
-                                    {eventForm.recurrence === opt.val && <Check size={14} className="text-boss-primary" />}
-                                </button>
-                            ))}
-                        </div>
-                    )}
-                </div>
+                        
+                        {/* Invisible Native Select Overlay */}
+                        <select
+                            value={eventForm.recurrence}
+                            onChange={(e) => setEventForm({ ...eventForm, recurrence: e.target.value as any })}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer appearance-none"
+                        >
+                            <option value="none">{t.never}</option>
+                            <option value="daily">{t.daily}</option>
+                            <option value="weekly">{t.weekly}</option>
+                            <option value="monthly">{t.monthly}</option>
+                        </select>
+                    </div>
 
+                </div>
             </div>
          </div>
        )}
