@@ -237,18 +237,20 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
             className="w-full p-4 rounded-xl bg-white/20 backdrop-blur-sm border border-white/30 placeholder-white/60 text-white focus:outline-none focus:ring-2 focus:ring-white"
           />
           
-          <div className="flex gap-2">
-            <div className="relative flex-1">
+          <div className="flex gap-3 items-center">
+            <div className="relative flex-1 min-w-0">
                 <input
                     type="date"
                     value={deadline}
                     onChange={(e) => setDeadline(e.target.value)}
-                    className={`w-full p-4 rounded-xl bg-white/20 backdrop-blur-sm border border-white/30 text-white focus:outline-none focus:ring-2 focus:ring-white min-w-0 ${!deadline ? 'text-transparent' : ''}`}
-                    style={{ colorScheme: 'dark' }}
-                    required
+                    className="w-full p-3 rounded-xl bg-white/20 backdrop-blur-sm border border-white/30 focus:outline-none focus:ring-2 focus:ring-white"
+                    style={{ 
+                      color: !deadline ? 'transparent' : 'white',
+                      colorScheme: 'dark'
+                    }}
                 />
                 {!deadline && (
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/60 pointer-events-none">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-white/60 pointer-events-none text-sm whitespace-nowrap overflow-hidden text-ellipsis max-w-[90%]">
                         {t.deadlinePlaceholder}
                     </span>
                 )}
@@ -257,7 +259,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
             <button 
                 onClick={handleCreateGoal}
                 disabled={generating || !title || !deadline}
-                className="bg-white text-boss-primary px-6 rounded-xl font-bold shadow-sm disabled:opacity-50 flex items-center justify-center min-w-[80px] hover:bg-opacity-90 transition-all"
+                className="bg-white text-boss-primary h-[48px] px-4 rounded-xl font-bold shadow-sm disabled:opacity-50 flex items-center justify-center hover:bg-opacity-90 transition-all shrink-0"
             >
                 {generating ? <Wand2 className="w-6 h-6 animate-spin" /> : <ArrowRight className="w-6 h-6" />}
             </button>

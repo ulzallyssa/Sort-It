@@ -10,6 +10,14 @@ const getAiClient = () => {
   return new GoogleGenAI({ apiKey });
 };
 
+// Helper to clean JSON string from potential Markdown code blocks
+const cleanJsonString = (str: string) => {
+  if (!str) return "{}";
+  // Remove ```json and ``` wrapping
+  let cleaned = str.replace(/^```json\s*/, "").replace(/^```\s*/, "").replace(/\s*```$/, "");
+  return cleaned;
+};
+
 /**
  * Analyzes a meal description or image to estimate macros.
  */
@@ -53,7 +61,7 @@ export const analyzeMeal = async (description: string, imageBase64?: string) => 
       }
     });
 
-    return JSON.parse(response.text || "{}");
+    return JSON.parse(cleanJsonString(response.text || "{}"));
   } catch (error) {
     console.error("Gemini Meal Analysis Error:", error);
     // Fallback or rethrow
@@ -110,7 +118,10 @@ export const generateGoalPlan = async (goal: string, deadline: string, lang: 'en
       }
     });
 
-    return JSON.parse(response.text || "{}");
+    const text = response.text;
+    if (!text) return { steps: [] };
+    
+    return JSON.parse(cleanJsonString(text));
   } catch (error) {
     console.error("Gemini Goal Plan Error:", error);
     return { steps: [] };
