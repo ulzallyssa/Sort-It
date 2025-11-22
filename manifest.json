@@ -1,7 +1,8 @@
 {
   "name": "Sort-it Lifestyle Tracker",
   "short_name": "Sort-it",
-  "start_url": ".",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#F8FAFC",
