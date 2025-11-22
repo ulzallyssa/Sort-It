@@ -1,6 +1,6 @@
 import { GoogleGenAI, Type } from "@google/genai";
 
-// Initialize GoogleGenAI with process.env.API_KEY as per guidelines.
+// Initialize GoogleGenAI
 const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
 /**
