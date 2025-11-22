@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { format, addMonths, endOfMonth, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isToday, addWeeks, addDays } from 'date-fns';
+import { format, addMonths, endOfMonth, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isToday, addWeeks } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
-import { Check, Plus, Trash2, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, Repeat, X } from 'lucide-react';
+import { Check, Plus, Trash2, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock } from 'lucide-react';
 import { Task } from '../types';
 
 // Polyfills for missing date-fns exports
@@ -24,17 +24,6 @@ const startOfWeek = (date: Date, options?: { weekStartsOn: number }) => {
   return d;
 };
 
-// Simple Switch Component for the Modal
-const Switch = ({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) => (
-  <button 
-    type="button"
-    onClick={() => onChange(!checked)}
-    className={`w-12 h-7 rounded-full transition-colors relative ${checked ? 'bg-boss-primary' : 'bg-zinc-200 dark:bg-zinc-700'}`}
-  >
-    <div className={`w-6 h-6 bg-white rounded-full shadow-sm absolute top-0.5 transition-transform ${checked ? 'translate-x-5' : 'translate-x-0.5'}`} />
-  </button>
-);
-
 interface CalendarProps {
   tasks: Task[];
   onUpdateTasks: (tasks: Task[]) => void;
@@ -45,73 +34,26 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
   const [currentDate, setCurrentDate] = useState(new Date()); // Tracks the month/week being viewed
   const [selectedDate, setSelectedDate] = useState(new Date()); // Tracks the specific selected day
   const [viewMode, setViewMode] = useState<'week' | 'month'>('month');
-  
-  // Modal State
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [eventForm, setEventForm] = useState({
-    title: '',
-    allDay: false,
-    startDate: format(new Date(), 'yyyy-MM-dd'),
-    startTime: format(new Date(), 'HH:mm'),
-    endDate: format(new Date(), 'yyyy-MM-dd'),
-    endTime: format(new Date(new Date().getTime() + 3600000), 'HH:mm'), // +1 hour
-    recurrence: 'none' as 'none' | 'daily' | 'weekly' | 'monthly'
-  });
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskTime, setNewTaskTime] = useState('');
 
   const locale = lang === 'de' ? de : enUS;
 
-  // --- Modal Actions ---
+  // --- Actions ---
 
-  const handleOpenModal = () => {
-    // Pre-fill with selected date
-    setEventForm({
-        title: '',
-        allDay: false,
-        startDate: format(selectedDate, 'yyyy-MM-dd'),
-        startTime: format(new Date(), 'HH:mm'),
-        endDate: format(selectedDate, 'yyyy-MM-dd'),
-        endTime: format(new Date(new Date().getTime() + 3600000), 'HH:mm'),
-        recurrence: 'none'
-    });
-    setIsModalOpen(true);
-  };
-
-  const handleSaveEvent = () => {
-    if (!eventForm.title.trim()) return;
-    
-    const baseId = Date.now().toString();
-    const newTasks: Task[] = [];
-
-    // Determine number of occurrences based on mode
-    let occurrences = 1;
-    if (eventForm.recurrence === 'daily') occurrences = 14; // 2 weeks
-    if (eventForm.recurrence === 'weekly') occurrences = 12; // ~3 months
-    if (eventForm.recurrence === 'monthly') occurrences = 6; // 6 months
-
-    // Base date construction
-    const startDateTimeStr = `${eventForm.startDate}T${eventForm.startTime}`;
-    const baseDate = new Date(startDateTimeStr);
-
-    for (let i = 0; i < occurrences; i++) {
-        let taskDate = new Date(baseDate);
-        if (i > 0) {
-            if (eventForm.recurrence === 'daily') taskDate = addDays(baseDate, i);
-            if (eventForm.recurrence === 'weekly') taskDate = addWeeks(baseDate, i);
-            if (eventForm.recurrence === 'monthly') taskDate = addMonths(baseDate, i);
-        }
-        
-        newTasks.push({
-            id: `${baseId}-${i}`,
-            title: eventForm.title,
-            completed: false,
-            date: taskDate,
-            time: eventForm.allDay ? undefined : format(taskDate, 'HH:mm'),
-            isRecurring: eventForm.recurrence !== 'none'
-        });
-    }
-
-    onUpdateTasks([...tasks, ...newTasks]);
-    setIsModalOpen(false);
+  const handleAddTask = () => {
+    if (!newTaskTitle.trim()) return;
+    const newTask: Task = {
+      id: Date.now().toString(),
+      title: newTaskTitle,
+      completed: false,
+      date: selectedDate,
+      time: newTaskTime,
+      isRecurring: false
+    };
+    onUpdateTasks([...tasks, newTask]);
+    setNewTaskTitle('');
+    setNewTaskTime('');
   };
 
   const toggleTask = (id: string) => {
@@ -142,12 +84,14 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
 
   // --- Grid Generation ---
 
+  // Standard ISO week (Monday start) for consistency
   const weekStartOption = { weekStartsOn: 1 as const };
   
   const start = startOfWeek(viewMode === 'month' ? startOfMonth(currentDate) : currentDate, weekStartOption);
   const end = endOfWeek(viewMode === 'month' ? endOfMonth(currentDate) : currentDate, weekStartOption);
   const calendarDays = eachDayOfInterval({ start, end });
 
+  // Day Names Header (Mon, Tue, etc.)
   const weekDayNames = eachDayOfInterval({
       start: startOfWeek(new Date(), weekStartOption),
       end: endOfWeek(new Date(), weekStartOption)
@@ -160,10 +104,13 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
   };
 
   const selectedDayTasks = getTasksForDay(selectedDate).sort((a, b) => {
+      // Sort: Incomplete first, then by Time (if exists), then creation (default)
       if (a.completed !== b.completed) return a.completed ? 1 : -1;
+      
       if (a.time && b.time) return a.time.localeCompare(b.time);
-      if (a.time) return -1;
+      if (a.time) return -1; // Tasks with time come before tasks without time
       if (b.time) return 1;
+      
       return 0;
   });
 
@@ -173,44 +120,26 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
       week: "Week",
       month: "Month",
       today: "Today",
+      addTask: "Add Task",
+      placeholder: "What's the plan?",
       empty: "No tasks for this day.",
-      completed: "Completed",
-      newEvent: "New Event",
-      titlePlaceholder: "Title",
-      allDay: "All-day",
-      starts: "Starts",
-      ends: "Ends",
-      repeat: "Repeat",
-      never: "Never",
-      daily: "Daily",
-      weekly: "Weekly",
-      monthly: "Monthly",
-      add: "Add"
+      completed: "Completed"
     },
     de: {
       title: "Plan",
       week: "Woche",
       month: "Monat",
       today: "Heute",
+      addTask: "Aufgabe",
+      placeholder: "Was steht an?",
       empty: "Keine Aufgaben für diesen Tag.",
-      completed: "Erledigt",
-      newEvent: "Neu",
-      titlePlaceholder: "Titel",
-      allDay: "Ganztägig",
-      starts: "Beginn",
-      ends: "Ende",
-      repeat: "Wiederholen",
-      never: "Nie",
-      daily: "Täglich",
-      weekly: "Wöchentlich",
-      monthly: "Monatlich",
-      add: "Hinzufügen"
+      completed: "Erledigt"
     }
   };
   const t = texts[lang];
 
   return (
-    <div className="pb-20 animate-in fade-in duration-300 relative">
+    <div className="pb-20 animate-in fade-in duration-300">
        
        {/* Header Area */}
        <div className="flex items-center justify-between mb-6">
@@ -298,7 +227,7 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
        </div>
 
        {/* Selected Day Tasks Section */}
-       <div className="animate-in slide-in-from-bottom-4 duration-300 pb-24">
+       <div className="animate-in slide-in-from-bottom-4 duration-300">
             {/* Selected Date Header */}
             <div className="flex items-center justify-between mb-4 px-1">
                 <div>
@@ -312,6 +241,32 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
                         {selectedDayTasks.filter(t => t.completed).length} / {selectedDayTasks.length} {t.completed}
                     </div>
                 )}
+            </div>
+
+            {/* Add Task Input */}
+            <div className="flex items-center space-x-2 mb-6">
+                <div className="flex-1 flex items-center bg-white dark:bg-boss-darkcard p-2 rounded-2xl shadow-sm border border-zinc-100 dark:border-zinc-800 focus-within:ring-2 focus-within:ring-boss-primary transition-all">
+                    <input 
+                        type="time"
+                        value={newTaskTime}
+                        onChange={(e) => setNewTaskTime(e.target.value)}
+                        className="bg-zinc-50 dark:bg-zinc-900 rounded-xl px-3 py-2 text-sm font-bold text-boss-dark dark:text-white focus:outline-none mr-2 h-10"
+                    />
+                    <input 
+                        type="text" 
+                        value={newTaskTitle}
+                        onChange={(e) => setNewTaskTitle(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleAddTask()}
+                        placeholder={t.placeholder}
+                        className="flex-1 bg-transparent border-none focus:ring-0 placeholder:text-zinc-400 text-boss-dark dark:text-white h-10"
+                    />
+                </div>
+                <button 
+                    onClick={handleAddTask}
+                    className="bg-boss-primary text-white p-4 rounded-2xl shadow-lg shadow-boss-primary/20 dark:shadow-none hover:scale-105 transition-transform active:scale-95 flex-shrink-0"
+                >
+                    <Plus size={24} />
+                </button>
             </div>
 
             {/* Task List */}
@@ -345,16 +300,11 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
                                 {task.completed && <Check size={14} className="text-white" />}
                             </div>
                             <div className="flex flex-col">
-                                <div className="flex items-center gap-2">
-                                    <span className={`break-words font-medium transition-colors ${task.completed ? 'line-through text-zinc-400' : 'text-boss-dark dark:text-white'}`}>
-                                        {(lang === 'de' && task.translations?.de) ? task.translations.de : 
-                                        (lang === 'en' && task.translations?.en) ? task.translations.en : 
-                                        task.title}
-                                    </span>
-                                    {task.isRecurring && (
-                                        <Repeat size={10} className="text-boss-muted" />
-                                    )}
-                                </div>
+                                <span className={`break-words font-medium transition-colors ${task.completed ? 'line-through text-zinc-400' : 'text-boss-dark dark:text-white'}`}>
+                                    {(lang === 'de' && task.translations?.de) ? task.translations.de : 
+                                     (lang === 'en' && task.translations?.en) ? task.translations.en : 
+                                     task.title}
+                                </span>
                                 {task.time && (
                                     <div className={`flex items-center text-xs mt-0.5 font-bold ${task.completed ? 'text-zinc-400' : 'text-boss-primary'}`}>
                                         <Clock size={12} className="mr-1" />
@@ -373,146 +323,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
                 ))}
             </div>
        </div>
-
-       {/* Floating Action Button - Fixed Wrapper for alignment */}
-       <div className="fixed bottom-32 left-0 right-0 z-30 pointer-events-none flex justify-end max-w-md mx-auto px-6">
-           <button 
-              onClick={handleOpenModal}
-              className="w-14 h-14 bg-boss-primary text-white rounded-full shadow-xl shadow-boss-primary/30 flex items-center justify-center hover:scale-110 transition-transform active:scale-95 pointer-events-auto"
-           >
-              <Plus size={28} />
-           </button>
-       </div>
-
-       {/* NEW EVENT MODAL (App Style) */}
-       {isModalOpen && (
-         <div className="fixed inset-0 z-[100] flex justify-center pointer-events-none">
-             {/* Backdrop for desktop centering */}
-             <div className="absolute inset-0 bg-black/50 backdrop-blur-sm pointer-events-auto" onClick={() => setIsModalOpen(false)}></div>
-             
-             {/* Modal Content Container - constrained to max-w-md */}
-             <div className="w-full max-w-md h-full bg-boss-light dark:bg-boss-darkbg flex flex-col animate-in slide-in-from-bottom-full duration-300 pointer-events-auto shadow-2xl relative">
-            
-                {/* Modal Header */}
-                <div className="flex justify-between items-center px-6 py-6 bg-white dark:bg-boss-darkcard shadow-sm border-b border-zinc-100 dark:border-zinc-800 z-10">
-                    <button 
-                        onClick={() => setIsModalOpen(false)}
-                        className="w-10 h-10 bg-zinc-100 dark:bg-zinc-800 rounded-full flex items-center justify-center text-boss-muted hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
-                    >
-                        <X size={20} />
-                    </button>
-                    <h3 className="font-bold text-xl text-boss-dark dark:text-white">{t.newEvent}</h3>
-                    <button 
-                        onClick={handleSaveEvent}
-                        className="w-10 h-10 bg-boss-primary rounded-full flex items-center justify-center text-white hover:bg-blue-600 transition-colors shadow-lg shadow-boss-primary/20"
-                    >
-                        <Check size={20} />
-                    </button>
-                </div>
-
-                {/* Content */}
-                <div className="flex-1 overflow-y-auto px-6 pt-6 pb-20 space-y-6 bg-boss-light dark:bg-boss-darkbg">
-                    
-                    {/* Title Input */}
-                    <div className="bg-white dark:bg-boss-darkcard rounded-2xl p-4 shadow-sm border border-boss-secondary/20 dark:border-zinc-800">
-                        <input 
-                            value={eventForm.title}
-                            onChange={e => setEventForm({...eventForm, title: e.target.value})}
-                            placeholder={t.titlePlaceholder}
-                            className="w-full bg-transparent text-boss-dark dark:text-white text-xl placeholder:text-boss-muted focus:outline-none font-bold"
-                            autoFocus
-                        />
-                    </div>
-
-                    {/* Time Section */}
-                    <div className="bg-white dark:bg-boss-darkcard rounded-2xl overflow-hidden shadow-sm border border-boss-secondary/20 dark:border-zinc-800 divide-y divide-zinc-100 dark:divide-zinc-800">
-                        {/* All Day Toggle */}
-                        <div className="p-4 flex justify-between items-center">
-                            <span className="text-boss-dark dark:text-white font-medium">{t.allDay}</span>
-                            <Switch 
-                                checked={eventForm.allDay} 
-                                onChange={v => setEventForm({...eventForm, allDay: v})} 
-                            />
-                        </div>
-
-                        {/* Starts */}
-                        <div className="p-4 flex justify-between items-center">
-                            <span className="text-boss-dark dark:text-white font-medium">{t.starts}</span>
-                            <div className="flex gap-2">
-                                <input 
-                                    type="date"
-                                    value={eventForm.startDate}
-                                    onChange={e => setEventForm({...eventForm, startDate: e.target.value})}
-                                    className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
-                                />
-                                {!eventForm.allDay && (
-                                    <input 
-                                        type="time"
-                                        value={eventForm.startTime}
-                                        onChange={e => setEventForm({...eventForm, startTime: e.target.value})}
-                                        className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
-                                    />
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Ends */}
-                        <div className="p-4 flex justify-between items-center">
-                            <span className="text-boss-dark dark:text-white font-medium">{t.ends}</span>
-                            <div className="flex gap-2">
-                                <input 
-                                    type="date"
-                                    value={eventForm.endDate}
-                                    onChange={e => setEventForm({...eventForm, endDate: e.target.value})}
-                                    className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
-                                />
-                                {!eventForm.allDay && (
-                                    <input 
-                                        type="time"
-                                        value={eventForm.endTime}
-                                        onChange={e => setEventForm({...eventForm, endTime: e.target.value})}
-                                        className="bg-zinc-50 dark:bg-zinc-900 text-boss-dark dark:text-white rounded-lg px-3 py-2 text-sm font-bold focus:outline-none border-none"
-                                    />
-                                )}
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Recurrence Section - Native Select Overlay */}
-                    <div className="bg-white dark:bg-boss-darkcard rounded-2xl overflow-hidden shadow-sm border border-boss-secondary/20 dark:border-zinc-800 relative group">
-                        <div className="flex justify-between items-center p-4">
-                            <span className="text-boss-dark dark:text-white font-medium flex items-center gap-2">
-                                <Repeat size={18} className="text-boss-muted" />
-                                {t.repeat}
-                            </span>
-                            <div className="flex items-center gap-2">
-                                <span className="text-boss-primary font-bold text-sm">
-                                    {eventForm.recurrence === 'none' ? t.never : 
-                                    eventForm.recurrence === 'daily' ? t.daily : 
-                                    eventForm.recurrence === 'weekly' ? t.weekly : 
-                                    t.monthly}
-                                </span>
-                                <ChevronRight size={16} className="text-boss-muted" />
-                            </div>
-                        </div>
-                        
-                        {/* Invisible Native Select Overlay */}
-                        <select
-                            value={eventForm.recurrence}
-                            onChange={(e) => setEventForm({ ...eventForm, recurrence: e.target.value as any })}
-                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer appearance-none"
-                        >
-                            <option value="none">{t.never}</option>
-                            <option value="daily">{t.daily}</option>
-                            <option value="weekly">{t.weekly}</option>
-                            <option value="monthly">{t.monthly}</option>
-                        </select>
-                    </div>
-
-                </div>
-            </div>
-         </div>
-       )}
     </div>
   );
 };
