@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, Dumbbell, UtensilsCrossed, Calendar as CalIcon, Users, Moon, Sun, User as UserIcon } from 'lucide-react';
+import { LayoutDashboard, Dumbbell, UtensilsCrossed, Calendar as CalIcon, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import { Workout, Meal, Task, Goal, Language, Theme, WorkoutPlan, NutritionGoals, MoodEntry, User, ShoppingItem } from './types';
 import Dashboard from './components/Dashboard';

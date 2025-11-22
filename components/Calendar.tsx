@@ -14,7 +14,7 @@ const startOfMonth = (date: Date) => {
   return d;
 };
 
-const startOfWeek = (date: Date, options?: { weekStartsOn: number }) => {
+const startOfWeek = (date: Date) => {
   const d = new Date(date);
   const day = d.getDay();
   // Logic for weekStartsOn: 1 (Monday)
@@ -87,13 +87,13 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
   // Standard ISO week (Monday start) for consistency
   const weekStartOption = { weekStartsOn: 1 as const };
   
-  const start = startOfWeek(viewMode === 'month' ? startOfMonth(currentDate) : currentDate, weekStartOption);
+  const start = startOfWeek(viewMode === 'month' ? startOfMonth(currentDate) : currentDate);
   const end = endOfWeek(viewMode === 'month' ? endOfMonth(currentDate) : currentDate, weekStartOption);
   const calendarDays = eachDayOfInterval({ start, end });
 
   // Day Names Header (Mon, Tue, etc.)
   const weekDayNames = eachDayOfInterval({
-      start: startOfWeek(new Date(), weekStartOption),
+      start: startOfWeek(new Date()),
       end: endOfWeek(new Date(), weekStartOption)
   }).map(day => format(day, 'EEE', { locale }));
 
