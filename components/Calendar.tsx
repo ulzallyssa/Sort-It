@@ -420,8 +420,8 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
             </div>
        </div>
 
-        {/* Floating Action Button Wrapper to constrain to mobile width */}
-        <div className="fixed bottom-32 left-0 right-0 max-w-md mx-auto z-40 pointer-events-none flex justify-end px-6">
+        {/* Floating Action Button Wrapper - Centered correctly for mobile */}
+        <div className="fixed bottom-32 left-1/2 transform -translate-x-1/2 w-full max-w-md z-40 pointer-events-none flex justify-end px-4">
             <button 
                 onClick={openAddModal}
                 className="w-14 h-14 bg-boss-primary text-white rounded-full shadow-xl shadow-boss-primary/40 flex items-center justify-center hover:scale-105 active:scale-95 transition-all pointer-events-auto"
@@ -461,19 +461,22 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
                                 <Clock size={16} className="text-boss-primary"/>
                                 {t.allDay}
                             </div>
+                            
+                            {/* Enhanced Toggle Switch */}
                             <div 
-                                className={`w-14 h-8 flex items-center rounded-full p-1 transition-colors duration-300 cursor-pointer ${
+                                className={`w-16 h-8 flex items-center rounded-full p-1 transition-all duration-300 cursor-pointer ${
                                     newEvent.allDay 
-                                    ? 'bg-boss-primary shadow-[0_0_8px_rgba(37,99,235,0.4)]' 
+                                    ? 'bg-boss-primary ring-2 ring-boss-primary/20' 
                                     : 'bg-zinc-200 dark:bg-zinc-700'
                                 }`}
                                 onClick={() => setNewEvent({...newEvent, allDay: !newEvent.allDay})}
                             >
                                 <div 
-                                    className={`bg-white w-6 h-6 rounded-full shadow-sm transform duration-300 ease-in-out flex items-center justify-center ${
-                                        newEvent.allDay ? 'translate-x-6' : 'translate-x-0'
+                                    className={`w-6 h-6 rounded-full shadow-md transform duration-300 ease-out flex items-center justify-center bg-white dark:bg-zinc-50 ${
+                                        newEvent.allDay ? 'translate-x-8' : 'translate-x-0'
                                     }`}
                                 >
+                                     {newEvent.allDay && <Check size={14} className="text-boss-primary font-bold" />}
                                 </div>
                             </div>
                         </div>

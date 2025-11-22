@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { LayoutDashboard, Dumbbell, UtensilsCrossed, Calendar as CalIcon, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import { Workout, Meal, Task, Goal, Language, Theme, WorkoutPlan, NutritionGoals, MoodEntry, User, ShoppingItem } from './types';
