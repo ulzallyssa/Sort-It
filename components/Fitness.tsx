@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Plus, Dumbbell, Save, History, Play, CheckCircle, Circle, List, X, AlertTriangle, ChevronLeft, ChevronRight, RotateCcw, BarChart2, Calendar as CalIcon, Trophy, LayoutTemplate, User, Filter, Trash2, Check, Lightbulb, Clock } from 'lucide-react';
-import { format, addDays, addWeeks, addMonths, isSameDay, isSameMonth, isWithinInterval, getDaysInMonth, eachDayOfInterval, differenceInDays } from 'date-fns';
+import { Plus, Dumbbell, Save, History, Play, CheckCircle, List, X, AlertTriangle, ChevronLeft, ChevronRight, RotateCcw, BarChart2, Calendar as CalIcon, Trophy, LayoutTemplate, User, Filter, Trash2, Check, Lightbulb } from 'lucide-react';
+import { format, addDays, addWeeks, addMonths, isSameDay, isSameMonth, isWithinInterval, eachDayOfInterval, differenceInDays } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
 import { BarChart, Bar, XAxis, Tooltip as RechartsTooltip, ResponsiveContainer, Cell } from 'recharts';
 import { Workout, Exercise, WorkoutPlan, ExerciseSet } from '../types';

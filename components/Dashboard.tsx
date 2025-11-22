@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Trophy, Flame, Activity, ChevronLeft, ChevronRight, RotateCcw, Quote, CheckCircle, Circle, Calendar, Target, Clock, Smile, Frown, Meh, Angry, Laugh } from 'lucide-react';
-import { format, endOfWeek, endOfMonth, isSameDay, isSameMonth, isWithinInterval, addDays, addWeeks, addMonths, eachDayOfInterval } from 'date-fns';
+import { Activity, ChevronLeft, ChevronRight, RotateCcw, Quote, CheckCircle, Target, Clock, Smile, Frown, Meh, Angry, Laugh } from 'lucide-react';
+import { format, endOfWeek, isSameDay, isSameMonth, isWithinInterval, addDays, addWeeks, addMonths, eachDayOfInterval } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
 import { Workout, Meal, Task, Goal, MoodEntry } from '../types';
 
@@ -9,14 +9,7 @@ const subDays = (date: Date, amount: number) => addDays(date, -amount);
 const subWeeks = (date: Date, amount: number) => addWeeks(date, -amount);
 const subMonths = (date: Date, amount: number) => addMonths(date, -amount);
 
-const startOfMonth = (date: Date) => {
-  const d = new Date(date);
-  d.setDate(1);
-  d.setHours(0, 0, 0, 0);
-  return d;
-};
-
-const startOfWeek = (date: Date, options?: { weekStartsOn: number }) => {
+const startOfWeek = (date: Date) => {
   const d = new Date(date);
   const day = d.getDay();
   // Logic for weekStartsOn: 1 (Monday)
@@ -116,7 +109,7 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
   const getDateTitle = () => {
     if (viewMode === 'day') return format(currentDate, 'EEEE, d. MMM', { locale });
     if (viewMode === 'week') {
-      const start = startOfWeek(currentDate, { weekStartsOn: 1 });
+      const start = startOfWeek(currentDate);
       const end = endOfWeek(currentDate, { weekStartsOn: 1 });
       return `${format(start, 'd. MMM')} - ${format(end, 'd. MMM')}`;
     }
@@ -157,7 +150,7 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
         if (viewMode === 'day') return isSameDay(d, currentDate);
         if (viewMode === 'week') {
             return isWithinInterval(d, {
-                start: startOfWeek(currentDate, { weekStartsOn: 1 }),
+                start: startOfWeek(currentDate),
                 end: endOfWeek(currentDate, { weekStartsOn: 1 })
             });
         }
@@ -289,7 +282,7 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
                       /* Week View: Horizontal Bubbles */
                       <div className="flex justify-between items-center bg-zinc-50 dark:bg-zinc-900 p-3 rounded-xl">
                           {eachDayOfInterval({
-                              start: startOfWeek(currentDate, { weekStartsOn: 1 }),
+                              start: startOfWeek(currentDate),
                               end: endOfWeek(currentDate, { weekStartsOn: 1 })
                           }).map((day) => {
                               const dateStr = format(day, 'yyyy-MM-dd');

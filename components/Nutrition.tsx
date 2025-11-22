@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { format, addDays, addWeeks, addMonths, isSameDay, isSameMonth, isSameWeek, isWithinInterval, getDaysInMonth, isToday, isYesterday, isTomorrow } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
-import { Camera, Loader2, CheckCircle, Sparkles, Keyboard, Bot, Plus, Pencil, Save, X, Coffee, Utensils, Moon, Apple, ChevronRight, Trash2, ChevronLeft, Image as ImageIcon, RotateCcw, GlassWater, ShoppingCart, Check, Circle } from 'lucide-react';
+import { Camera, Loader2, CheckCircle, Sparkles, Keyboard, Bot, Plus, Pencil, Save, X, Coffee, Utensils, Moon, Apple, ChevronRight, Trash2, ChevronLeft, RotateCcw, GlassWater, ShoppingCart, Check } from 'lucide-react';
 import { Meal, NutritionGoals, MealCategory, ShoppingItem } from '../types';
 import { analyzeMeal } from '../services/geminiService';
 

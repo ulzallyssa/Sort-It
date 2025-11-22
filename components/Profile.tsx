@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { X, LogOut, Mail, Calendar, User as UserIcon, Camera, Moon, Sun, Globe, Download, Upload, Trash2, Settings, AlertTriangle, Check } from 'lucide-react';
+import { X, LogOut, Mail, Camera, Moon, Sun, Globe, Download, Upload, AlertTriangle, Settings } from 'lucide-react';
 import { User, Theme, Language } from '../types';
-import { format } from 'date-fns';
 
 interface ProfileProps {
   user: User;
