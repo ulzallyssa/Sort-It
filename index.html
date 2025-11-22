@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#F8FAFC" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0F172A" media="(prefers-color-scheme: dark)">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Sort-it">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="apple-touch-icon" href="https://api.dicebear.com/9.x/shapes/png?seed=SortIt&backgroundColor=2563EB">
+    
+    <title>Sort-it</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              boss: {
+                light: '#F8FAFC', // Slate 50 - Crisp White/Grey
+                primary: '#2563EB', // Blue 600 - Vibrant Electric Blue
+                secondary: '#F97316', // Orange 500 - Sunset Orange
+                muted: '#64748B', // Slate 500
+                dark: '#0F172A', // Slate 900 - Deep Navy
+                
+                // Mappings for compatibility
+                accent: '#2563EB', // Blue
+                darkbg: '#0F172A', // Slate 900
+                darkcard: '#1E293B', // Slate 800
+                darkaccent: '#F97316', // Orange
+              }
+            }
+          }
+        }
+      }
+    </script>
+  <script type="importmap">
+{
+  "imports": {
+    "react/": "https://aistudiocdn.com/react@^19.2.0/",
+    "react": "https://aistudiocdn.com/react@^19.2.0",
+    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
+    "@google/genai": "https://aistudiocdn.com/@google/genai@^1.30.0",
+    "lucide-react": "https://aistudiocdn.com/lucide-react@^0.554.0",
+    "recharts": "https://aistudiocdn.com/recharts@^3.4.1",
+    "date-fns/": "https://aistudiocdn.com/date-fns@^4.1.0/",
+    "date-fns": "https://aistudiocdn.com/date-fns@^4.1.0"
+  }
+}
+</script>
+</head>
+  <body class="bg-boss-light text-boss-dark dark:bg-boss-darkbg dark:text-zinc-100 transition-colors duration-300 overscroll-none">
+    <div id="root"></div>
+  </body>
+</html>

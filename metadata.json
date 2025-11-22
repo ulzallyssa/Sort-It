@@ -1,0 +1,7 @@
+{
+  "name": "Copy of Copy of Copy of Sort-it",
+  "description": "A comprehensive lifestyle, fitness, and routine tracking application designed to help you build consistent habits and achieve your goals.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

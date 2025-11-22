@@ -1,0 +1,320 @@
+import React, { useState, useEffect } from 'react';
+import { LayoutDashboard, Dumbbell, UtensilsCrossed, Calendar as CalIcon, Users, Moon, Sun, User as UserIcon } from 'lucide-react';
+import { format } from 'date-fns';
+import { Workout, Meal, Task, Goal, Language, Theme, WorkoutPlan, NutritionGoals, MoodEntry, User, ShoppingItem } from './types';
+import Dashboard from './components/Dashboard';
+import Fitness from './components/Fitness';
+import Nutrition from './components/Nutrition';
+import Calendar from './components/Calendar';
+import Goals from './components/Goals';
+import Auth from './components/Auth';
+import Profile from './components/Profile';
+
+const App: React.FC = () => {
+  // Auth State
+  const [user, setUser] = useState<User | null>(null);
+  const [showProfile, setShowProfile] = useState(false);
+
+  // Global State
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [workouts, setWorkouts] = useState<Workout[]>([]);
+  const [workoutPlans, setWorkoutPlans] = useState<WorkoutPlan[]>([]);
+  const [meals, setMeals] = useState<Meal[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [moods, setMoods] = useState<MoodEntry[]>([]);
+  const [shoppingList, setShoppingList] = useState<ShoppingItem[]>([]);
+  const [nutritionGoals, setNutritionGoals] = useState<NutritionGoals>({
+    calories: 2000,
+    protein: 140,
+    carbs: 220,
+    fats: 65
+  });
+  
+  // Settings
+  const [theme, setTheme] = useState<Theme>('light');
+  const [lang, setLang] = useState<Language>('en');
+
+  // Load Data from LocalStorage on mount
+  useEffect(() => {
+    const load = (key: string, setter: any) => {
+      const data = localStorage.getItem(key);
+      if (data) setter(JSON.parse(data));
+    };
+    
+    // Load Session
+    const savedSession = localStorage.getItem('user_session');
+    if (savedSession) setUser(JSON.parse(savedSession));
+
+    load('workouts', setWorkouts);
+    load('workoutPlans', setWorkoutPlans);
+    load('meals', setMeals);
+    load('tasks', setTasks);
+    load('goals', setGoals);
+    load('moods', setMoods);
+    load('nutritionGoals', setNutritionGoals);
+    load('shoppingList', setShoppingList);
+    
+    // Load Settings
+    const savedTheme = localStorage.getItem('theme_pref');
+    if (savedTheme) setTheme(savedTheme as Theme);
+    const savedLang = localStorage.getItem('lang_pref');
+    if (savedLang) setLang(savedLang as Language);
+    
+    // System Theme init if no pref
+    if (!savedTheme && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      setTheme('dark');
+    }
+  }, []);
+
+  // Persist Data
+  useEffect(() => { localStorage.setItem('workouts', JSON.stringify(workouts)); }, [workouts]);
+  useEffect(() => { localStorage.setItem('workoutPlans', JSON.stringify(workoutPlans)); }, [workoutPlans]);
+  useEffect(() => { localStorage.setItem('meals', JSON.stringify(meals)); }, [meals]);
+  useEffect(() => { localStorage.setItem('tasks', JSON.stringify(tasks)); }, [tasks]);
+  useEffect(() => { localStorage.setItem('goals', JSON.stringify(goals)); }, [goals]);
+  useEffect(() => { localStorage.setItem('moods', JSON.stringify(moods)); }, [moods]);
+  useEffect(() => { localStorage.setItem('nutritionGoals', JSON.stringify(nutritionGoals)); }, [nutritionGoals]);
+  useEffect(() => { localStorage.setItem('shoppingList', JSON.stringify(shoppingList)); }, [shoppingList]);
+  
+  // Persist Settings
+  useEffect(() => { localStorage.setItem('theme_pref', theme); }, [theme]);
+  useEffect(() => { localStorage.setItem('lang_pref', lang); }, [lang]);
+
+  // Handle Theme Change
+  useEffect(() => {
+    if (theme === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [theme]);
+
+  // Auth Handlers
+  const handleLogin = (userData: User) => {
+    setUser(userData);
+    localStorage.setItem('user_session', JSON.stringify(userData));
+  };
+
+  const handleLogout = () => {
+    setUser(null);
+    setShowProfile(false);
+    localStorage.removeItem('user_session');
+  };
+
+  const handleUpdateUser = (updatedUser: User) => {
+    setUser(updatedUser);
+    localStorage.setItem('user_session', JSON.stringify(updatedUser));
+    
+    // Also update the user in the registered_users list so login persists the change
+    const existingUsersStr = localStorage.getItem('registered_users');
+    if (existingUsersStr) {
+        const existingUsers = JSON.parse(existingUsersStr);
+        if (existingUsers[updatedUser.email]) {
+            existingUsers[updatedUser.email] = {
+                ...existingUsers[updatedUser.email],
+                avatar: updatedUser.avatar
+            };
+            localStorage.setItem('registered_users', JSON.stringify(existingUsers));
+        }
+    }
+  };
+
+  // --- Data Management ---
+
+  const handleExportData = () => {
+    const data = {
+      version: '1.0',
+      timestamp: new Date().toISOString(),
+      user,
+      workouts,
+      workoutPlans,
+      meals,
+      tasks,
+      goals,
+      moods,
+      shoppingList,
+      nutritionGoals,
+      settings: { theme, lang }
+    };
+
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sort-it-backup-${format(new Date(), 'yyyy-MM-dd')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportData = async (file: File) => {
+    return new Promise<void>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                const content = e.target?.result as string;
+                const data = JSON.parse(content);
+                
+                // Basic validation
+                if (!data.user || !data.timestamp) throw new Error("Invalid backup file");
+
+                // Restore State
+                setUser(data.user);
+                setWorkouts(data.workouts || []);
+                setWorkoutPlans(data.workoutPlans || []);
+                setMeals(data.meals || []);
+                setTasks(data.tasks || []);
+                setGoals(data.goals || []);
+                setMoods(data.moods || []);
+                setShoppingList(data.shoppingList || []);
+                setNutritionGoals(data.nutritionGoals || { calories: 2000, protein: 140, carbs: 220, fats: 65 });
+                
+                if (data.settings) {
+                    setTheme(data.settings.theme || 'light');
+                    setLang(data.settings.lang || 'en');
+                }
+
+                resolve();
+            } catch (err) {
+                console.error(err);
+                reject(err);
+            }
+        };
+        reader.readAsText(file);
+    });
+  };
+
+  const handleResetData = () => {
+      localStorage.clear();
+      window.location.reload();
+  };
+
+  // Navigation config
+  const navItems = [
+    { id: 'dashboard', icon: LayoutDashboard, label: 'Home' },
+    { id: 'fitness', icon: Dumbbell, label: 'Fitness' },
+    { id: 'nutrition', icon: UtensilsCrossed, label: 'Food' },
+    { id: 'calendar', icon: CalIcon, label: 'Plan' },
+    { id: 'goals', icon: Users, label: 'Goals' }
+  ];
+
+  const renderContent = () => {
+    switch (activeTab) {
+      case 'dashboard': return (
+        <Dashboard 
+          workouts={workouts} 
+          meals={meals} 
+          tasks={tasks} 
+          goals={goals} 
+          moods={moods}
+          onUpdateTasks={setTasks} 
+          onUpdateMood={(newMoods) => setMoods(newMoods)}
+          lang={lang} 
+        />
+      );
+      case 'fitness': return (
+        <Fitness 
+          workouts={workouts} 
+          workoutPlans={workoutPlans}
+          onAddWorkout={w => setWorkouts([...workouts, w])} 
+          onAddPlan={p => setWorkoutPlans([...workoutPlans, p])}
+          lang={lang} 
+        />
+      );
+      case 'nutrition': return (
+        <Nutrition 
+          meals={meals} 
+          onUpdateMeals={setMeals} 
+          goals={nutritionGoals}
+          onUpdateGoals={setNutritionGoals}
+          shoppingList={shoppingList}
+          onUpdateShoppingList={setShoppingList}
+          lang={lang} 
+        />
+      );
+      case 'calendar': return <Calendar tasks={tasks} onUpdateTasks={setTasks} lang={lang} />;
+      case 'goals': return (
+        <div className="space-y-12">
+            <Goals 
+              goals={goals} 
+              onUpdateGoals={setGoals} 
+              tasks={tasks}
+              onUpdateTasks={setTasks} 
+              lang={lang} 
+            />
+        </div>
+      );
+      default: return <Dashboard workouts={workouts} meals={meals} tasks={tasks} goals={goals} moods={moods} onUpdateTasks={setTasks} onUpdateMood={setMoods} lang={lang} />;
+    }
+  };
+
+  // If not authenticated, show Auth screen
+  if (!user) {
+    return <Auth onLogin={handleLogin} />;
+  }
+
+  return (
+    <div className="min-h-screen max-w-md mx-auto bg-boss-light dark:bg-boss-darkbg relative overflow-hidden shadow-2xl transition-colors duration-300">
+      
+      {/* Header - Cleaned up */}
+      <header className="p-6 flex justify-between items-center sticky top-0 z-50 bg-boss-light/90 dark:bg-boss-darkbg/90 backdrop-blur-xl border-b border-boss-secondary/10 dark:border-zinc-800">
+        <h1 className="text-xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-boss-primary to-boss-dark dark:to-boss-secondary">
+          SORT-IT
+        </h1>
+        
+        <button 
+            onClick={() => setShowProfile(true)} 
+            className="w-10 h-10 rounded-full bg-zinc-200 dark:bg-zinc-800 border-2 border-white dark:border-zinc-700 shadow-md overflow-hidden hover:scale-105 transition-transform focus:outline-none focus:ring-2 focus:ring-boss-primary relative group"
+        >
+            <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
+        </button>
+      </header>
+
+      {/* Profile Modal with Settings & Data Management */}
+      {showProfile && (
+        <Profile 
+            user={user} 
+            theme={theme}
+            toggleTheme={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+            lang={lang}
+            setLang={setLang}
+            onLogout={handleLogout} 
+            onClose={() => setShowProfile(false)} 
+            onUpdateUser={handleUpdateUser}
+            onExportData={handleExportData}
+            onImportData={handleImportData}
+            onResetData={handleResetData}
+        />
+      )}
+
+      {/* Main Content */}
+      <main className="px-6 pb-24 min-h-[80vh]">
+        {renderContent()}
+      </main>
+
+      {/* Bottom Nav */}
+      <nav className="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white dark:bg-boss-darkcard border-t border-boss-secondary/30 dark:border-zinc-800 px-6 py-4 flex justify-between items-center z-40 rounded-t-3xl shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.1)] pb-6">
+        {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+                <button
+                    key={item.id}
+                    onClick={() => setActiveTab(item.id)}
+                    className={`flex flex-col items-center space-y-1 transition-all duration-300 ${isActive ? 'text-boss-primary dark:text-boss-darkaccent transform -translate-y-2' : 'text-boss-muted/60'}`}
+                >
+                    <div className={`p-2 rounded-full transition-colors ${isActive ? 'bg-boss-secondary/30 dark:bg-zinc-800 shadow-sm' : ''}`}>
+                        <Icon size={24} strokeWidth={isActive ? 2.5 : 2} />
+                    </div>
+                    {isActive && <span className="text-[10px] font-bold tracking-wide">{item.label}</span>}
+                </button>
+            )
+        })}
+      </nav>
+    </div>
+  );
+};
+
+export default App;
