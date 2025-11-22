@@ -447,11 +447,11 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
                             </label>
                             <input 
                                 type="text"
+                                autoFocus={false}
                                 value={newEvent.title}
                                 onChange={(e) => setNewEvent({...newEvent, title: e.target.value})}
                                 placeholder="Dinner with Mom..."
                                 className="w-full p-3 bg-zinc-50 dark:bg-zinc-900 rounded-xl text-boss-dark dark:text-white font-medium focus:ring-2 focus:ring-boss-primary border-none"
-                                autoFocus
                             />
                         </div>
 

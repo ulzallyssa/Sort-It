@@ -16,7 +16,6 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
   const [title, setTitle] = useState('');
   const [deadline, setDeadline] = useState('');
   const [generating, setGenerating] = useState(false);
-  const [isFocused, setIsFocused] = useState(false);
 
   // Editing state
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
@@ -241,16 +240,18 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
           <div className="flex gap-2">
             <div className="relative flex-1">
                 <input
-                    type={(isFocused || deadline) ? "date" : "text"}
+                    type="date"
                     value={deadline}
                     onChange={(e) => setDeadline(e.target.value)}
-                    onFocus={() => setIsFocused(true)}
-                    onBlur={() => setIsFocused(false)}
-                    placeholder={t.deadlinePlaceholder}
-                    className="w-full p-4 rounded-xl bg-white/20 backdrop-blur-sm border border-white/30 text-white placeholder-white/60 focus:outline-none focus:ring-2 focus:ring-white min-w-0"
+                    className={`w-full p-4 rounded-xl bg-white/20 backdrop-blur-sm border border-white/30 text-white focus:outline-none focus:ring-2 focus:ring-white min-w-0 ${!deadline ? 'text-transparent' : ''}`}
                     style={{ colorScheme: 'dark' }}
                     required
                 />
+                {!deadline && (
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/60 pointer-events-none">
+                        {t.deadlinePlaceholder}
+                    </span>
+                )}
             </div>
             
             <button 
