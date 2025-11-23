@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Mail, Lock, User as UserIcon, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 import { User } from '../types';
+import Logo from './Logo';
 
 interface AuthProps {
   onLogin: (user: User) => void;
@@ -93,7 +94,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin }) => {
       <div className="w-full max-w-sm bg-white dark:bg-boss-darkcard p-8 rounded-3xl shadow-xl border border-boss-secondary/20 dark:border-zinc-800 animate-in fade-in slide-in-from-bottom-8 duration-500">
         
         {/* Header */}
-        <div className="text-center mb-8">
+        <div className="text-center mb-8 flex flex-col items-center">
+           <Logo className="w-16 h-16 mb-4" />
            <h1 className="text-3xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-boss-primary to-boss-dark dark:to-boss-secondary mb-2">
              SORT-IT
            </h1>

@@ -9,6 +9,7 @@ import Calendar from './components/Calendar';
 import Goals from './components/Goals';
 import Auth from './components/Auth';
 import Profile from './components/Profile';
+import Logo from './components/Logo';
 
 const App: React.FC = () => {
   // Auth State
@@ -341,9 +342,12 @@ const App: React.FC = () => {
       
       {/* Header */}
       <header className="p-6 flex justify-between items-center sticky top-0 z-50 bg-boss-light/90 dark:bg-boss-darkbg/90 backdrop-blur-xl">
-        <h1 className="text-xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-boss-primary to-boss-dark dark:to-boss-secondary">
-          SORT-IT
-        </h1>
+        <div className="flex items-center gap-2">
+            <Logo className="w-8 h-8" />
+            <h1 className="text-xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-boss-primary to-boss-dark dark:to-boss-secondary">
+            SORT-IT
+            </h1>
+        </div>
         
         <button 
             onClick={() => setShowProfile(true)} 
@@ -364,7 +368,7 @@ const App: React.FC = () => {
             onClose={() => setShowProfile(false)} 
             onUpdateUser={handleUpdateUser}
             onExportData={handleExportData}
-            onImportData={handleImportData}
+            onImportData={handleImportData} 
             onResetData={handleResetData}
         />
       )}
