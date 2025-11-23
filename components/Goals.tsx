@@ -96,27 +96,31 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
     // 3. Add AI generated steps as tasks linked by ID prefix
     if (plan.steps && Array.isArray(plan.steps)) {
       const aiTasks = plan.steps.map((step: any, index: number) => {
-        // Use AI provided offset, or fallback to sequential days if missing
-        // Handle string numbers safely
-        const parsedDays = Number(step.daysFromNow);
-        const daysOffset = !isNaN(parsedDays) ? parsedDays : index + 1;
+        let taskDate: Date;
         
-        let taskDate = new Date();
-        taskDate.setDate(taskDate.getDate() + daysOffset);
+        if (step.date) {
+            // Parse YYYY-MM-DD manually to ensure local time (avoid UTC conversion shifts)
+            const parts = step.date.split('-');
+            if (parts.length === 3) {
+                // new Date(year, monthIndex, day)
+                taskDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            } else {
+                taskDate = new Date();
+                taskDate.setDate(taskDate.getDate() + (index + 1));
+            }
+        } else {
+            // Fallback
+            taskDate = new Date();
+            taskDate.setDate(taskDate.getDate() + (index + 1));
+        }
+        
+        // Set to start of day to match calendar expectations
         taskDate.setHours(0, 0, 0, 0);
         
         // Constraint: Task cannot be after deadline
-        // If the calculated date is past the deadline, clamp it to the deadline date.
         if (taskDate > deadlineDate) {
             taskDate = new Date(deadlineDate);
             taskDate.setHours(0, 0, 0, 0);
-        }
-
-        // Ensure task is not in the past (before today)
-        const now = new Date();
-        now.setHours(0, 0, 0, 0);
-        if (taskDate < now) {
-            taskDate = new Date(now);
         }
 
         return {

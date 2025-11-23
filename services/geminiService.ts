@@ -87,11 +87,9 @@ export const generateGoalPlan = async (goal: string, deadline: string, lang: 'en
     const ai = getAiClient();
     const todayStr = new Date().toISOString().split('T')[0];
 
-    const systemInstruction = "You are an experienced productivity coach. Your task is to break goals down into concrete steps and schedule them up to the deadline. You must provide titles in both English and German.";
+    const systemInstruction = `You are a goal-planning AI. Your job is to generate a list of calendar steps from today (${todayStr}) to the deadline (${deadline}). Return JSON with a 'steps' array. Each step must have a 'date' (YYYY-MM-DD), 'title_en' (English title), and 'title_de' (German title). Distribute steps logically over the available time.`;
 
-    const prompt = lang === 'de' 
-      ? `Ich habe ein Ziel: "${goal}". Heute ist ${todayStr}. Die Deadline ist: ${deadline}. Erstelle einen detaillierten Plan mit ausreichend vielen Schritten, die über den gesamten Zeitraum bis zur Deadline verteilt sind. Gib ein JSON-Objekt mit einem 'steps'-Array zurück. Jeder Schritt benötigt 'title_en' (Englisch), 'title_de' (Deutsch) und 'daysFromNow' (Integer, Tage von heute).`
-      : `I have a goal: "${goal}". Today is ${todayStr}. The deadline is: ${deadline}. Create a detailed plan with enough steps distributed across the entire period until the deadline. Return a JSON object with a 'steps' array. Each step needs 'title_en' (English), 'title_de' (German), and 'daysFromNow' (Integer, days from today).`;
+    const prompt = `Goal: "${goal}". Deadline: ${deadline}. Generate plan.`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
@@ -107,6 +105,7 @@ export const generateGoalPlan = async (goal: string, deadline: string, lang: 'en
               items: {
                 type: Type.OBJECT,
                 properties: {
+                  date: { type: Type.STRING, description: "YYYY-MM-DD" },
                   title_en: { 
                     type: Type.STRING, 
                     description: "The title of the task in English" 
@@ -114,13 +113,9 @@ export const generateGoalPlan = async (goal: string, deadline: string, lang: 'en
                   title_de: { 
                     type: Type.STRING, 
                     description: "The title of the task in German" 
-                  },
-                  daysFromNow: {
-                    type: Type.INTEGER,
-                    description: "Days from today to schedule this task."
                   }
                 },
-                required: ["title_en", "title_de", "daysFromNow"]
+                required: ["date", "title_en", "title_de"]
               }
             }
           }
