@@ -108,7 +108,7 @@ IMPORTANT RULES:
 }
 3. "steps" must be an array of objects.
 4. Each "date" must be in YYYY-MM-DD format.
-5. Dates should be distributed between ${todayStr} and ${deadline}.
+5. Dates should be inclusive, starting from ${todayStr} up to ${deadline}.
 6. "title" should be short and actionable.
 7. Do not include markdown formatting like \`\`\`json.`;
 

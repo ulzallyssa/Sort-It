@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Target, Wand2, ArrowRight, Pencil, Trash2, CheckCircle, Circle, Save, X, Check, AlertTriangle, Info } from 'lucide-react';
+import { Target, Wand2, ArrowRight, Pencil, Trash2, CheckCircle, Circle, Save, X, Check, AlertTriangle } from 'lucide-react';
 import { Goal, Task } from '../types';
 import { generateGoalPlan } from '../services/geminiService';
 import { format } from 'date-fns';
@@ -41,7 +41,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
       sure: "Sure?",
       planGenerated: "Plan generated and added to Calendar!",
       genError: "Could not generate plan. Please try again.",
-      emptySteps: "Goal set, but AI couldn't generate specific steps for this timeframe."
+      emptySteps: "Goal set, but AI couldn't generate specific steps. Try checking the deadline."
     },
     de: {
       title: "Ziele",
@@ -75,6 +75,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
     // Fix: Create deadline date as LOCAL time end of day
     // Using new Date(string) creates UTC which can shift day based on timezone
     const [y, m, d] = deadline.split('-').map(Number);
+    // new Date(y, m-1, d) creates local 00:00:00
     const deadlineDate = new Date(y, m - 1, d); 
     deadlineDate.setHours(23, 59, 59, 999);
 
@@ -107,18 +108,29 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
       const aiTasks = plan.steps.map((step: any, index: number) => {
         let taskDate: Date;
         
-        if (step.date) {
-            // Parse YYYY-MM-DD manually to ensure local time (avoid UTC conversion shifts)
+        // Strict Manual Parsing to ensure Local Time
+        // Avoids `new Date(string)` which might interpret YYYY-MM-DD as UTC
+        if (step.date && typeof step.date === 'string') {
             const parts = step.date.split('-');
             if (parts.length === 3) {
-                // new Date(year, monthIndex, day)
-                taskDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+                const year = parseInt(parts[0], 10);
+                const month = parseInt(parts[1], 10) - 1;
+                const day = parseInt(parts[2], 10);
+
+                if (!isNaN(year) && !isNaN(month) && !isNaN(day)) {
+                    taskDate = new Date(year, month, day);
+                } else {
+                    // Fallback if parsing results in NaN
+                    taskDate = new Date();
+                    taskDate.setDate(taskDate.getDate() + (index + 1));
+                }
             } else {
+                // Fallback for bad format
                 taskDate = new Date();
                 taskDate.setDate(taskDate.getDate() + (index + 1));
             }
         } else {
-            // Fallback
+            // Fallback if date missing
             taskDate = new Date();
             taskDate.setDate(taskDate.getDate() + (index + 1));
         }
