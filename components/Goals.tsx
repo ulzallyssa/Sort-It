@@ -41,7 +41,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
       sure: "Sure?",
       planGenerated: "Plan generated and added to Calendar!",
       genError: "Could not generate plan. Please try again.",
-      emptySteps: "Goal set, but AI couldn't generate specific steps. Try checking the deadline."
+      emptySteps: "Goal set, but AI couldn't generate specific steps. A default task was added."
     },
     de: {
       title: "Ziele",
@@ -57,7 +57,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
       sure: "Sicher?",
       planGenerated: "Plan erstellt und zum Kalender hinzugefügt!",
       genError: "Plan konnte nicht erstellt werden.",
-      emptySteps: "Ziel gesetzt, aber keine Schritte generiert."
+      emptySteps: "Ziel gesetzt, Standardaufgabe hinzugefügt."
     }
   };
   const t = texts[lang];
@@ -101,49 +101,49 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
       isRecurring: false
     });
 
-    let stepsAdded = 0;
-
     // 3. Add AI generated steps as tasks linked by ID prefix
-    if (plan.steps && Array.isArray(plan.steps) && plan.steps.length > 0) {
-      const aiTasks = plan.steps.map((step: any, index: number) => {
+    let aiSteps = plan.steps;
+
+    // Fallback: If AI returns empty steps (or fail), generate at least one default step
+    if (!aiSteps || !Array.isArray(aiSteps) || aiSteps.length === 0) {
+        aiSteps = [{
+            date: format(new Date(), 'yyyy-MM-dd'),
+            title: `Start working on: ${title}`
+        }];
+    }
+
+    const aiTasks = aiSteps.map((step: any, index: number) => {
         let taskDate: Date;
         
-        // Strict Manual Parsing to ensure Local Time
-        // Avoids `new Date(string)` which might interpret YYYY-MM-DD as UTC
+        // Robust Parsing to ensure Local Time
         if (step.date && typeof step.date === 'string') {
-            const parts = step.date.split('-');
-            if (parts.length === 3) {
-                const year = parseInt(parts[0], 10);
-                const month = parseInt(parts[1], 10) - 1;
-                const day = parseInt(parts[2], 10);
-
-                if (!isNaN(year) && !isNaN(month) && !isNaN(day)) {
-                    taskDate = new Date(year, month, day);
-                } else {
-                    // Fallback if parsing results in NaN
-                    taskDate = new Date();
-                    taskDate.setDate(taskDate.getDate() + (index + 1));
-                }
+            // Regex to handle YYYY-MM-DD or YYYY/MM/DD
+            const match = step.date.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+            if (match) {
+                const year = parseInt(match[1], 10);
+                const month = parseInt(match[2], 10) - 1;
+                const day = parseInt(match[3], 10);
+                taskDate = new Date(year, month, day);
             } else {
-                // Fallback for bad format
-                taskDate = new Date();
-                taskDate.setDate(taskDate.getDate() + (index + 1));
+                 // Fallback if parsing fails
+                 taskDate = new Date();
+                 taskDate.setDate(taskDate.getDate() + (index));
             }
         } else {
             // Fallback if date missing
             taskDate = new Date();
-            taskDate.setDate(taskDate.getDate() + (index + 1));
+            taskDate.setDate(taskDate.getDate() + (index));
         }
         
-        // Set to start of day to match calendar expectations
+        // Set to start of day (00:00:00) to perfectly match calendar matching logic
         taskDate.setHours(0, 0, 0, 0);
         
-        // Constraint: Task cannot be after deadline
-        if (taskDate.getTime() > deadlineDate.getTime()) {
-            // If generated date is after deadline, clamp to deadline (but keep at start of day)
-            const clamped = new Date(deadlineDate);
-            clamped.setHours(0, 0, 0, 0);
-            taskDate = clamped;
+        // Constraint: Task cannot be strictly after deadline (ignoring time)
+        const deadlineStartOfDay = new Date(deadlineDate);
+        deadlineStartOfDay.setHours(0,0,0,0);
+        
+        if (taskDate.getTime() > deadlineStartOfDay.getTime()) {
+            taskDate = deadlineStartOfDay;
         }
 
         return {
@@ -156,17 +156,17 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
             [lang]: step.title
           }
         };
-      });
-      newTasks.push(...aiTasks);
-      stepsAdded = aiTasks.length;
-    }
-
+    });
+    
+    newTasks.push(...aiTasks);
     onUpdateTasks([...tasks, ...newTasks]);
 
-    if (stepsAdded > 0) {
+    // Show appropriate message
+    if (plan.steps && plan.steps.length > 0) {
         setMessage({ text: t.planGenerated, type: 'success' });
     } else {
-        setMessage({ text: t.emptySteps, type: 'error' });
+        // Warning if we had to use fallback
+        setMessage({ text: t.emptySteps, type: 'success' }); // Still success because we added a default task
     }
 
     // Clear after 5 seconds

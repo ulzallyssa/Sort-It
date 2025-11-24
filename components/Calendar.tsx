@@ -62,10 +62,14 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
   // --- Helpers ---
 
   const isTaskVisibleForDate = (task: Task, date: Date) => {
+    // Safety check for invalid dates
+    if (!task.date) return false;
+
     const current = new Date(date);
     current.setHours(0,0,0,0);
     
     const start = new Date(task.date);
+    if (isNaN(start.getTime())) return false;
     start.setHours(0,0,0,0);
     
     // Task hasn't started yet
@@ -76,8 +80,10 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
         // If it has an end date, check range
         if (task.endDate) {
             const end = new Date(task.endDate);
-            end.setHours(0,0,0,0);
-            return current.getTime() >= start.getTime() && current.getTime() <= end.getTime();
+            if (!isNaN(end.getTime())) {
+                end.setHours(0,0,0,0);
+                return current.getTime() >= start.getTime() && current.getTime() <= end.getTime();
+            }
         }
         // Otherwise exact match
         return current.getTime() === start.getTime();

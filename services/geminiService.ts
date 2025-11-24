@@ -110,9 +110,10 @@ IMPORTANT RULES:
 4. Each "date" must be in YYYY-MM-DD format.
 5. Dates should be inclusive, starting from ${todayStr} up to ${deadline}.
 6. "title" should be short and actionable.
-7. Do not include markdown formatting like \`\`\`json.`;
+7. The "steps" array MUST contain at least one step. If the timeline is short or the deadline is today, generate a single step for today.
+8. Do not include markdown formatting like \`\`\`json.`;
 
-    const prompt = `Goal: "${goal}". Deadline: ${deadline}. Generate a step-by-step plan.`;
+    const prompt = `Goal: "${goal}". Start Date: ${todayStr}. Deadline: ${deadline}. Generate a step-by-step plan.`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
