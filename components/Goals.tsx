@@ -125,13 +125,12 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
 
         return {
           id: `goal-task-${goalId}-${index}`,
-          title: lang === 'de' ? (step.title_de || step.title_en) : (step.title_en || step.title_de),
+          title: step.title,
           completed: false,
           date: taskDate, 
           isRecurring: false,
           translations: {
-            en: step.title_en,
-            de: step.title_de
+            [lang]: step.title
           }
         };
       });

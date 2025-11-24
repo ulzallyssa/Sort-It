@@ -86,8 +86,33 @@ export const generateGoalPlan = async (goal: string, deadline: string, lang: 'en
   try {
     const ai = getAiClient();
     const todayStr = new Date().toISOString().split('T')[0];
+    const languageName = lang === 'de' ? 'German' : 'English';
 
-    const systemInstruction = `You are a goal-planning AI. Your job is to generate a list of calendar steps from today (${todayStr}) to the deadline (${deadline}). Return JSON with a 'steps' array. Each step must have a 'date' (YYYY-MM-DD), 'title_en' (English title), and 'title_de' (German title). Distribute steps logically over the available time.`;
+    const systemInstruction = `You are a goal-planning AI. 
+Your only job is to generate a list of calendar steps that lead from the current date (${todayStr}) to the user’s deadline (${deadline}).
+
+IMPORTANT:
+You must ALWAYS return a JSON object with the structure EXACTLY like this:
+
+{
+  "steps": [
+    {
+      "date": "YYYY-MM-DD",
+      "title": "Short action the user should do on that date"
+    }
+  ]
+}
+
+RULES:
+- The output MUST be valid JSON. No markdown, no natural language, no explanations.
+- The "steps" field MUST be an array. 
+- Every step MUST include:
+    - "date": a valid date string in YYYY-MM-DD format
+    - "title": a short description of the task in ${languageName}.
+- The dates MUST be within today and the deadline.
+- If the user gives a goal and a deadline, split the time into reasonable steps.
+- NEVER return text outside the JSON structure.
+- If you need to communicate errors, return {"steps": []} only — never text.`;
 
     const prompt = `Goal: "${goal}". Deadline: ${deadline}. Generate plan.`;
 
@@ -106,16 +131,12 @@ export const generateGoalPlan = async (goal: string, deadline: string, lang: 'en
                 type: Type.OBJECT,
                 properties: {
                   date: { type: Type.STRING, description: "YYYY-MM-DD" },
-                  title_en: { 
+                  title: { 
                     type: Type.STRING, 
-                    description: "The title of the task in English" 
-                  },
-                  title_de: { 
-                    type: Type.STRING, 
-                    description: "The title of the task in German" 
+                    description: "The title of the task" 
                   }
                 },
-                required: ["date", "title_en", "title_de"]
+                required: ["date", "title"]
               }
             }
           }
