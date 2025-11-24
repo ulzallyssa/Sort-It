@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Target, Wand2, ArrowRight, Pencil, Trash2, CheckCircle, Circle, Save, X, Check } from 'lucide-react';
+import { Target, Wand2, ArrowRight, Pencil, Trash2, CheckCircle, Circle, Save, X, Check, AlertTriangle, Info } from 'lucide-react';
 import { Goal, Task } from '../types';
 import { generateGoalPlan } from '../services/geminiService';
 import { format } from 'date-fns';
@@ -16,6 +16,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
   const [title, setTitle] = useState('');
   const [deadline, setDeadline] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [message, setMessage] = useState<{ text: string, type: 'success' | 'error' } | null>(null);
   
   // Editing state
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
@@ -37,7 +38,10 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
       achieved: "Achieved",
       update: "Update",
       cancel: "Cancel",
-      sure: "Sure?"
+      sure: "Sure?",
+      planGenerated: "Plan generated and added to Calendar!",
+      genError: "Could not generate plan. Please try again.",
+      emptySteps: "Goal set, but AI couldn't generate specific steps for this timeframe."
     },
     de: {
       title: "Ziele",
@@ -50,7 +54,10 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
       achieved: "Erreicht",
       update: "Aktualisieren",
       cancel: "Abbrechen",
-      sure: "Sicher?"
+      sure: "Sicher?",
+      planGenerated: "Plan erstellt und zum Kalender hinzugefügt!",
+      genError: "Plan konnte nicht erstellt werden.",
+      emptySteps: "Ziel gesetzt, aber keine Schritte generiert."
     }
   };
   const t = texts[lang];
@@ -58,14 +65,17 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
   const handleCreateGoal = async () => {
     if (!title || !deadline) return;
     setGenerating(true);
+    setMessage(null);
 
     // Pass title and deadline to the AI service
     const plan = await generateGoalPlan(title, deadline, lang);
     
     const goalId = Date.now().toString();
     
-    // Create deadline date (end of that day)
-    const deadlineDate = new Date(deadline);
+    // Fix: Create deadline date as LOCAL time end of day
+    // Using new Date(string) creates UTC which can shift day based on timezone
+    const [y, m, d] = deadline.split('-').map(Number);
+    const deadlineDate = new Date(y, m - 1, d); 
     deadlineDate.setHours(23, 59, 59, 999);
 
     const newGoal: Goal = {
@@ -90,8 +100,10 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
       isRecurring: false
     });
 
+    let stepsAdded = 0;
+
     // 3. Add AI generated steps as tasks linked by ID prefix
-    if (plan.steps && Array.isArray(plan.steps)) {
+    if (plan.steps && Array.isArray(plan.steps) && plan.steps.length > 0) {
       const aiTasks = plan.steps.map((step: any, index: number) => {
         let taskDate: Date;
         
@@ -115,9 +127,11 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
         taskDate.setHours(0, 0, 0, 0);
         
         // Constraint: Task cannot be after deadline
-        if (taskDate > deadlineDate) {
-            taskDate = new Date(deadlineDate);
-            taskDate.setHours(0, 0, 0, 0);
+        if (taskDate.getTime() > deadlineDate.getTime()) {
+            // If generated date is after deadline, clamp to deadline (but keep at start of day)
+            const clamped = new Date(deadlineDate);
+            clamped.setHours(0, 0, 0, 0);
+            taskDate = clamped;
         }
 
         return {
@@ -132,9 +146,19 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
         };
       });
       newTasks.push(...aiTasks);
+      stepsAdded = aiTasks.length;
     }
 
     onUpdateTasks([...tasks, ...newTasks]);
+
+    if (stepsAdded > 0) {
+        setMessage({ text: t.planGenerated, type: 'success' });
+    } else {
+        setMessage({ text: t.emptySteps, type: 'error' });
+    }
+
+    // Clear after 5 seconds
+    setTimeout(() => setMessage(null), 5000);
 
     setTitle('');
     setDeadline('');
@@ -197,7 +221,8 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
   };
 
   const saveEdit = (goalId: string) => {
-    const newDeadlineDate = new Date(editDeadline);
+    const [y, m, d] = editDeadline.split('-').map(Number);
+    const newDeadlineDate = new Date(y, m - 1, d);
     newDeadlineDate.setHours(23, 59, 59, 999);
 
     // Update Goal
@@ -225,7 +250,15 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
   };
 
   return (
-    <div className="pb-20">
+    <div className="pb-20 relative">
+      {/* Toast Notification */}
+      {message && (
+        <div className={`fixed top-24 left-1/2 transform -translate-x-1/2 z-50 px-4 py-2 rounded-full shadow-lg flex items-center gap-2 text-sm font-bold animate-in slide-in-from-top-4 duration-300 ${message.type === 'success' ? 'bg-green-500 text-white' : 'bg-orange-500 text-white'}`}>
+            {message.type === 'success' ? <CheckCircle size={16} /> : <AlertTriangle size={16} />}
+            <span>{message.text}</span>
+        </div>
+      )}
+
       <h2 className="text-2xl font-bold mb-6 text-boss-dark dark:text-white">{t.title}</h2>
 
       <div className="bg-gradient-to-br from-boss-dark to-boss-primary p-6 rounded-2xl text-white shadow-lg mb-8">

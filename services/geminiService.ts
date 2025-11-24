@@ -85,36 +85,34 @@ export const analyzeMeal = async (description: string, imageBase64?: string) => 
 export const generateGoalPlan = async (goal: string, deadline: string, lang: 'en' | 'de' = 'en') => {
   try {
     const ai = getAiClient();
-    const todayStr = new Date().toISOString().split('T')[0];
+    
+    // Fix: Use local date for "today" to avoid timezone issues where UTC is tomorrow
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    
     const languageName = lang === 'de' ? 'German' : 'English';
 
     const systemInstruction = `You are a goal-planning AI. 
-Your only job is to generate a list of calendar steps that lead from the current date (${todayStr}) to the user’s deadline (${deadline}).
+Your job is to generate a list of actionable steps that lead from the current date (${todayStr}) to the user’s deadline (${deadline}).
 
-IMPORTANT:
-You must ALWAYS return a JSON object with the structure EXACTLY like this:
-
+IMPORTANT RULES:
+1. Return ONLY valid JSON.
+2. The JSON must match this structure exactly:
 {
   "steps": [
     {
       "date": "YYYY-MM-DD",
-      "title": "Short action the user should do on that date"
+      "title": "Action title in ${languageName}"
     }
   ]
 }
+3. "steps" must be an array of objects.
+4. Each "date" must be in YYYY-MM-DD format.
+5. Dates should be distributed between ${todayStr} and ${deadline}.
+6. "title" should be short and actionable.
+7. Do not include markdown formatting like \`\`\`json.`;
 
-RULES:
-- The output MUST be valid JSON. No markdown, no natural language, no explanations.
-- The "steps" field MUST be an array. 
-- Every step MUST include:
-    - "date": a valid date string in YYYY-MM-DD format
-    - "title": a short description of the task in ${languageName}.
-- The dates MUST be within today and the deadline.
-- If the user gives a goal and a deadline, split the time into reasonable steps.
-- NEVER return text outside the JSON structure.
-- If you need to communicate errors, return {"steps": []} only — never text.`;
-
-    const prompt = `Goal: "${goal}". Deadline: ${deadline}. Generate plan.`;
+    const prompt = `Goal: "${goal}". Deadline: ${deadline}. Generate a step-by-step plan.`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
