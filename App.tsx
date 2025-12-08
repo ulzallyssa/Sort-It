@@ -301,8 +301,8 @@ const App: React.FC = () => {
         <Fitness 
           workouts={workouts} 
           workoutPlans={workoutPlans}
-          onAddWorkout={w => setWorkouts([...workouts, w])} 
-          onAddPlan={p => setWorkoutPlans([...workoutPlans, p])}
+          onUpdateWorkouts={setWorkouts}
+          onUpdatePlans={setWorkoutPlans}
           lang={lang} 
         />
       );

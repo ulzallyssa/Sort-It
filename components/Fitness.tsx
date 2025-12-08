@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Plus, Dumbbell, Save, History, Play, CheckCircle, List, X, AlertTriangle, ChevronLeft, ChevronRight, RotateCcw, BarChart2, Calendar as CalIcon, Trophy, LayoutTemplate, User, Filter, Trash2, Check, Lightbulb } from 'lucide-react';
+import { Plus, Dumbbell, Save, History, Play, CheckCircle, List, X, AlertTriangle, ChevronLeft, ChevronRight, RotateCcw, BarChart2, Calendar as CalIcon, Trophy, LayoutTemplate, User, Filter, Trash2, Check, Lightbulb, Pencil, ArrowUp, ArrowDown } from 'lucide-react';
 import { format, addDays, addWeeks, addMonths, isSameDay, isSameMonth, isWithinInterval, eachDayOfInterval, differenceInDays } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
 import { BarChart, Bar, XAxis, Tooltip as RechartsTooltip, ResponsiveContainer, Cell } from 'recharts';
@@ -222,8 +222,8 @@ const TEMPLATE_PLANS: WorkoutPlan[] = [
 interface FitnessProps {
   workouts: Workout[];
   workoutPlans: WorkoutPlan[];
-  onAddWorkout: (workout: Workout) => void;
-  onAddPlan: (plan: WorkoutPlan) => void;
+  onUpdateWorkouts: (workouts: Workout[]) => void;
+  onUpdatePlans: (plans: WorkoutPlan[]) => void;
   lang: 'en' | 'de';
 }
 
@@ -231,7 +231,7 @@ type HistoryViewMode = 'day' | 'week' | 'month';
 type FilterCategory = 'all' | 'upper' | 'lower' | 'abs' | 'full';
 type FilterEquipment = 'all' | 'none' | 'dumbbells' | 'band';
 
-const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout, onAddPlan, lang }) => {
+const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onUpdateWorkouts, onUpdatePlans, lang }) => {
   // Tabs: Plans, Active, History
   const [activeTab, setActiveTab] = useState<'plans' | 'active' | 'history'>('plans');
   // Sub-view for Plans tab
@@ -254,8 +254,9 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
   const [logExercises, setLogExercises] = useState<Exercise[]>([]);
   const [isPlanSelectorOpen, setIsPlanSelectorOpen] = useState(false);
 
-  // Create Plan State
+  // Create/Edit Plan State
   const [isCreatingPlan, setIsCreatingPlan] = useState(false);
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [newPlanName, setNewPlanName] = useState('');
   const [newPlanExercises, setNewPlanExercises] = useState<Exercise[]>([]);
   
@@ -307,10 +308,12 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
       active: "Active",
       history: "History",
       createPlan: "Create Plan",
+      editPlan: "Edit Plan",
       start: "Start",
       planName: "Plan Name",
       addEx: "Add Exercise",
       savePlan: "Save Plan",
+      updatePlan: "Update Plan",
       noPlans: "No custom plans yet.",
       finish: "Finish Workout",
       exerciseName: "Exercise Name",
@@ -356,7 +359,8 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
       logPast: "Log Past Workout",
       selectTemplate: "Select Template",
       date: "Date",
-      saveLog: "Save to History"
+      saveLog: "Save to History",
+      confirmDeletePlan: "Are you sure you want to delete this plan?",
     },
     de: {
       title: "Fitness",
@@ -366,10 +370,12 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
       active: "Aktiv",
       history: "Verlauf",
       createPlan: "Plan erstellen",
+      editPlan: "Plan bearbeiten",
       start: "Starten",
       planName: "Plan Name",
       addEx: "Übung hinzufügen",
       savePlan: "Plan speichern",
+      updatePlan: "Plan aktualisieren",
       noPlans: "Noch keine eigenen Pläne.",
       finish: "Workout beenden",
       exerciseName: "Übung",
@@ -415,7 +421,8 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
       logPast: "Vergangenes Workout loggen",
       selectTemplate: "Vorlage wählen",
       date: "Datum",
-      saveLog: "Im Verlauf speichern"
+      saveLog: "Im Verlauf speichern",
+      confirmDeletePlan: "Möchtest du diesen Plan wirklich löschen?",
     }
   };
 
@@ -433,6 +440,21 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
     if (historyViewMode === 'day') setHistoryDate(d => addDays(d, -1));
     if (historyViewMode === 'week') setHistoryDate(d => addWeeks(d, -1));
     if (historyViewMode === 'month') setHistoryDate(d => addMonths(d, -1));
+  };
+
+  const handleDeleteLog = (id: string) => {
+    if (window.confirm("Delete this workout from history?")) {
+        onUpdateWorkouts(workouts.filter(w => w.id !== id));
+    }
+  };
+
+  const handleMovePlan = (index: number, direction: 'up' | 'down') => {
+    if ((direction === 'up' && index === 0) || (direction === 'down' && index === workoutPlans.length - 1)) return;
+    
+    const newPlans = [...workoutPlans];
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    [newPlans[index], newPlans[targetIndex]] = [newPlans[targetIndex], newPlans[index]];
+    onUpdatePlans(newPlans);
   };
 
   // Filter Workouts based on View Mode
@@ -558,15 +580,46 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
     }
   };
 
+  const handleRemoveExerciseFromNewPlan = (idx: number) => {
+      setNewPlanExercises(newPlanExercises.filter((_, i) => i !== idx));
+  };
+
+  const handleEditPlan = (plan: WorkoutPlan) => {
+      setNewPlanName(plan.name);
+      setNewPlanExercises([...plan.exercises]);
+      setEditingPlanId(plan.id);
+      setIsCreatingPlan(true);
+  };
+
+  const handleDeletePlan = (id: string) => {
+      if (window.confirm(t.confirmDeletePlan)) {
+          const updated = workoutPlans.filter(p => p.id !== id);
+          onUpdatePlans(updated);
+      }
+  };
+
   const handleSavePlan = () => {
     if (newPlanName && newPlanExercises.length > 0) {
-      const newPlan: WorkoutPlan = {
-        id: Date.now().toString(),
-        name: newPlanName,
-        exercises: newPlanExercises
-      };
-      onAddPlan(newPlan);
+      if (editingPlanId) {
+          // Update
+          const updatedPlans = workoutPlans.map(p => 
+              p.id === editingPlanId 
+              ? { ...p, name: newPlanName, exercises: newPlanExercises }
+              : p
+          );
+          onUpdatePlans(updatedPlans);
+      } else {
+          // Create
+          const newPlan: WorkoutPlan = {
+            id: Date.now().toString(),
+            name: newPlanName,
+            exercises: newPlanExercises
+          };
+          onUpdatePlans([...workoutPlans, newPlan]);
+      }
+      
       setIsCreatingPlan(false);
+      setEditingPlanId(null);
       setNewPlanName('');
       setNewPlanExercises([]);
     }
@@ -717,7 +770,7 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
       exercises: activeExercises
     };
     
-    onAddWorkout(workout);
+    onUpdateWorkouts([...workouts, workout]);
     
     // Reset state
     setIsWorkoutActive(false);
@@ -788,7 +841,7 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
           date: new Date(logDate),
           exercises: logExercises
       };
-      onAddWorkout(workout);
+      onUpdateWorkouts([...workouts, workout]);
       setIsLogModalOpen(false);
       // Reset
       setLogName('');
@@ -866,7 +919,12 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
               {!isCreatingPlan ? (
                 <>
                   <button 
-                    onClick={() => setIsCreatingPlan(true)}
+                    onClick={() => { 
+                        setIsCreatingPlan(true); 
+                        setEditingPlanId(null); 
+                        setNewPlanName(''); 
+                        setNewPlanExercises([]); 
+                    }}
                     className="w-full py-4 bg-white dark:bg-boss-darkcard border-2 border-dashed border-boss-secondary dark:border-zinc-700 rounded-2xl flex flex-col items-center justify-center text-boss-muted hover:border-boss-primary hover:text-boss-primary transition-colors"
                   >
                     <Plus className="w-8 h-8 mb-2" />
@@ -877,11 +935,38 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
                     <p className="text-center text-zinc-400 mt-8">{t.noPlans}</p>
                   ) : (
                     <div className="space-y-4">
-                      {workoutPlans.map(plan => (
+                      {workoutPlans.map((plan, index) => (
                         <div key={plan.id} className="bg-white dark:bg-boss-darkcard p-5 rounded-2xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800">
                           <div className="flex justify-between items-start mb-3">
-                            <h3 className="font-bold text-lg text-boss-dark dark:text-white">{plan.name}</h3>
-                            <span className="text-xs bg-boss-secondary/20 dark:bg-zinc-800 text-boss-primary px-2 py-1 rounded-md">{plan.exercises.length} Exercises</span>
+                             <div className="flex-1">
+                                <h3 className="font-bold text-lg text-boss-dark dark:text-white">{plan.name}</h3>
+                                <span className="text-xs bg-boss-secondary/20 dark:bg-zinc-800 text-boss-primary px-2 py-1 rounded-md">{plan.exercises.length} Exercises</span>
+                             </div>
+                             <div className="flex items-center gap-2">
+                                <div className="flex flex-col gap-0.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg p-0.5">
+                                    <button 
+                                        onClick={(e) => { e.stopPropagation(); handleMovePlan(index, 'up'); }}
+                                        disabled={index === 0}
+                                        className="p-1 text-boss-muted hover:text-boss-primary hover:bg-white dark:hover:bg-zinc-700 rounded transition-colors disabled:opacity-30"
+                                    >
+                                        <ArrowUp size={12} strokeWidth={3} />
+                                    </button>
+                                    <button 
+                                        onClick={(e) => { e.stopPropagation(); handleMovePlan(index, 'down'); }}
+                                        disabled={index === workoutPlans.length - 1}
+                                        className="p-1 text-boss-muted hover:text-boss-primary hover:bg-white dark:hover:bg-zinc-700 rounded transition-colors disabled:opacity-30"
+                                    >
+                                        <ArrowDown size={12} strokeWidth={3} />
+                                    </button>
+                                </div>
+
+                                <button onClick={() => handleEditPlan(plan)} className="p-2 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-boss-muted hover:text-boss-primary transition-colors">
+                                    <Pencil size={16}/>
+                                </button>
+                                <button onClick={() => handleDeletePlan(plan.id)} className="p-2 bg-red-50 dark:bg-red-900/20 rounded-lg text-red-500 hover:bg-red-100 transition-colors">
+                                    <Trash2 size={16}/>
+                                </button>
+                             </div>
                           </div>
                           <div className="space-y-1 mb-4">
                             {plan.exercises.slice(0, 3).map((ex, i) => (
@@ -902,11 +987,13 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
                   )}
                 </>
               ) : (
-                /* Create Plan Form */
+                /* Create/Edit Plan Form */
                 <div className="bg-white dark:bg-boss-darkcard p-6 rounded-2xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800">
                   <div className="flex justify-between items-center mb-4">
-                     <h3 className="font-bold text-boss-dark dark:text-white">{t.createPlan}</h3>
-                     <button onClick={() => setIsCreatingPlan(false)}><X className="w-5 h-5 text-zinc-400" /></button>
+                     <h3 className="font-bold text-boss-dark dark:text-white">{editingPlanId ? t.editPlan : t.createPlan}</h3>
+                     <button onClick={() => { setIsCreatingPlan(false); setEditingPlanId(null); setNewPlanName(''); setNewPlanExercises([]); }}>
+                         <X className="w-5 h-5 text-zinc-400" />
+                     </button>
                   </div>
                   
                   <div className="space-y-4">
@@ -956,9 +1043,14 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
                     {newPlanExercises.length > 0 && (
                         <div className="space-y-2">
                             {newPlanExercises.map((ex, idx) => (
-                                <div key={idx} className="flex justify-between text-sm p-2 bg-boss-secondary/10 dark:bg-zinc-800/50 rounded-lg border border-boss-secondary/20 dark:border-zinc-800">
-                                    <span className="text-boss-dark dark:text-zinc-300">{ex.name}</span>
-                                    <span className="text-boss-muted">{ex.sets} x {ex.reps}</span>
+                                <div key={idx} className="flex justify-between items-center text-sm p-2 bg-boss-secondary/10 dark:bg-zinc-800/50 rounded-lg border border-boss-secondary/20 dark:border-zinc-800">
+                                    <div className="flex flex-col">
+                                        <span className="text-boss-dark dark:text-zinc-300 font-medium">{ex.name}</span>
+                                        <span className="text-boss-muted text-xs">{ex.sets} x {ex.reps}</span>
+                                    </div>
+                                    <button onClick={() => handleRemoveExerciseFromNewPlan(idx)} className="text-red-400 p-1 hover:bg-red-50 dark:hover:bg-red-900/20 rounded">
+                                        <Trash2 size={14}/>
+                                    </button>
                                 </div>
                             ))}
                         </div>
@@ -969,7 +1061,7 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
                       className="w-full py-3 bg-boss-primary text-white rounded-xl font-bold flex items-center justify-center space-x-2 hover:bg-boss-dark transition-colors"
                     >
                       <Save className="w-5 h-5" />
-                      <span>{t.savePlan}</span>
+                      <span>{editingPlanId ? t.updatePlan : t.savePlan}</span>
                     </button>
                   </div>
                 </div>
@@ -1377,8 +1469,14 @@ const Fitness: React.FC<FitnessProps> = ({ workouts, workoutPlans, onAddWorkout,
              )}
              
              {filteredWorkouts.map(w => (
-               <div key={w.id} className="bg-white dark:bg-boss-darkcard p-5 rounded-2xl shadow-sm border-l-4 border-boss-primary animate-in fade-in slide-in-from-bottom-2 duration-300">
-                 <div className="flex justify-between items-start mb-3">
+               <div key={w.id} className="bg-white dark:bg-boss-darkcard p-5 rounded-2xl shadow-sm border-l-4 border-boss-primary animate-in fade-in slide-in-from-bottom-2 duration-300 relative group">
+                 <button 
+                    onClick={() => handleDeleteLog(w.id)}
+                    className="absolute top-3 right-3 p-2 text-zinc-300 hover:text-red-500 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg transition-colors"
+                 >
+                     <Trash2 size={16}/>
+                 </button>
+                 <div className="flex justify-between items-start mb-3 pr-8">
                    <div>
                      <h3 className="font-bold text-lg text-boss-dark dark:text-white">{w.name}</h3>
                      <p className="text-xs text-boss-muted flex items-center mt-1">
