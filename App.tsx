@@ -279,6 +279,34 @@ const App: React.FC = () => {
       window.location.reload();
   };
 
+  // --- Update Wrapper to Sync Goals ---
+  const updateTasksAndSyncGoals = (newTasks: Task[]) => {
+    setTasks(newTasks);
+    
+    // Sync Goal Progress
+    setGoals(prevGoals => {
+       return prevGoals.map(goal => {
+           // Find matching tasks for this goal's steps
+           const updatedSteps = goal.steps.map(step => {
+               const matchingTask = newTasks.find(t => t.id === step.id);
+               // If the task exists in the global list, use its status
+               return matchingTask ? matchingTask : step;
+           });
+           
+           // Recalculate progress based on updated steps
+           const totalSteps = updatedSteps.length;
+           const completedSteps = updatedSteps.filter(s => s.completed).length;
+           const newProgress = totalSteps > 0 ? (completedSteps / totalSteps) * 100 : 0;
+           
+           return {
+               ...goal,
+               steps: updatedSteps,
+               progress: Math.round(newProgress)
+           };
+       });
+    });
+  };
+
   // Navigation config
   const navItems = [
     { id: 'dashboard', icon: LayoutDashboard, label: 'Home' },
@@ -297,7 +325,7 @@ const App: React.FC = () => {
           tasks={tasks} 
           goals={goals} 
           moods={moods}
-          onUpdateTasks={setTasks} 
+          onUpdateTasks={updateTasksAndSyncGoals} 
           onUpdateMood={(newMoods) => setMoods(newMoods)}
           lang={lang} 
         />
@@ -326,19 +354,19 @@ const App: React.FC = () => {
           lang={lang} 
         />
       );
-      case 'calendar': return <Calendar tasks={tasks} onUpdateTasks={setTasks} lang={lang} />;
+      case 'calendar': return <Calendar tasks={tasks} onUpdateTasks={updateTasksAndSyncGoals} lang={lang} />;
       case 'goals': return (
         <div className="space-y-12">
             <Goals 
               goals={goals} 
               onUpdateGoals={setGoals} 
               tasks={tasks}
-              onUpdateTasks={setTasks} 
+              onUpdateTasks={updateTasksAndSyncGoals} 
               lang={lang} 
             />
         </div>
       );
-      default: return <Dashboard workouts={workouts} meals={meals} tasks={tasks} goals={goals} moods={moods} onUpdateTasks={setTasks} onUpdateMood={setMoods} lang={lang} />;
+      default: return <Dashboard workouts={workouts} meals={meals} tasks={tasks} goals={goals} moods={moods} onUpdateTasks={updateTasksAndSyncGoals} onUpdateMood={setMoods} lang={lang} />;
     }
   };
 

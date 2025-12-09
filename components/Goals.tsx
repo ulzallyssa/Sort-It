@@ -129,6 +129,11 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
       setToast({ message, type });
   };
 
+  const handleToggleTask = (task: Task) => {
+    const updatedTasks = tasks.map(t => t.id === task.id ? { ...t, completed: !t.completed } : t);
+    onUpdateTasks(updatedTasks);
+  };
+
   const handleAddStepToForm = () => {
     if (!tempStepTitle || !tempStepDate) {
         showToast(t.errorFillFields, 'error');
@@ -554,7 +559,11 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
                                   {goalTasks.map((task) => {
                                       const isDeadline = task.id.includes('goal-deadline');
                                       return (
-                                          <div key={task.id} className="relative flex items-start gap-4 pb-6 last:pb-0 group">
+                                          <div 
+                                            key={task.id} 
+                                            className="relative flex items-start gap-4 pb-6 last:pb-0 group cursor-pointer"
+                                            onClick={() => handleToggleTask(task)}
+                                          >
                                               {/* Timeline Node */}
                                               <div className={`
                                                   relative z-10 w-6 h-6 rounded-full border-2 flex items-center justify-center bg-white dark:bg-boss-darkcard transition-colors
@@ -562,7 +571,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
                                                       ? 'border-green-500 text-green-500' 
                                                       : isDeadline 
                                                           ? 'border-boss-primary text-boss-primary' 
-                                                          : 'border-zinc-300 dark:border-zinc-600 text-transparent'}
+                                                          : 'border-zinc-300 dark:border-zinc-600 text-transparent group-hover:border-zinc-400'}
                                               `}>
                                                   {task.completed && <CheckCircle size={14} className="fill-current" />}
                                                   {!task.completed && isDeadline && <Flag size={12} className="fill-current" />}
@@ -570,7 +579,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
                                               </div>
 
                                               {/* Content */}
-                                              <div className="flex-1 bg-white dark:bg-boss-darkcard p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 shadow-sm">
+                                              <div className="flex-1 bg-white dark:bg-boss-darkcard p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 shadow-sm transition-all group-hover:border-boss-primary/30">
                                                   <div className="flex justify-between items-start">
                                                       <div>
                                                           <h5 className={`font-bold text-sm ${task.completed ? 'text-zinc-400 line-through' : 'text-boss-dark dark:text-white'}`}>
