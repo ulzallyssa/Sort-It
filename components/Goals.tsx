@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Target, Plus, Calendar, Flag, Trash2, CheckCircle, Circle, ChevronDown, ChevronUp, Save, X, Trophy, Clock, ArrowRight, Pencil, AlertTriangle, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Target, Plus, Calendar, Flag, Trash2, CheckCircle, ChevronDown, ChevronUp, X, Trophy, Clock, Pencil, AlertTriangle } from 'lucide-react';
 import { Goal, Task } from '../types';
 import { format, differenceInDays, isPast, isToday, isAfter, parseISO } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
@@ -473,7 +473,6 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
               const isExpanded = expandedGoalId === goal.id;
               const daysLeft = getDaysLeft(new Date(goal.deadline));
               const goalTasks = getGoalTasks(goal.id);
-              const totalTasks = goalTasks.length;
               const isCompleted = goal.progress === 100;
 
               return (
@@ -552,7 +551,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
                                   {/* Vertical Line */}
                                   <div className="absolute left-3 top-2 bottom-4 w-0.5 bg-zinc-200 dark:bg-zinc-800"></div>
 
-                                  {goalTasks.map((task, idx) => {
+                                  {goalTasks.map((task) => {
                                       const isDeadline = task.id.includes('goal-deadline');
                                       return (
                                           <div key={task.id} className="relative flex items-start gap-4 pb-6 last:pb-0 group">
