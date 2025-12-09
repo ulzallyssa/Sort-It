@@ -439,20 +439,24 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
                       {t.noGoals}
                   </div>
               )}
-              {activeGoals.map(goal => (
-                  <div key={goal.id} className="bg-white dark:bg-boss-darkcard p-4 rounded-xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800">
-                      <div className="flex justify-between items-center mb-2">
-                          <div className="flex items-center gap-2">
-                              <Target size={16} className="text-boss-primary" />
-                              <span className="font-bold text-boss-dark dark:text-white">{goal.title}</span>
+              {activeGoals.map(goal => {
+                  const completedSteps = goal.steps.filter(s => s.completed).length;
+                  const totalSteps = goal.steps.length;
+                  return (
+                      <div key={goal.id} className="bg-white dark:bg-boss-darkcard p-4 rounded-xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800">
+                          <div className="flex justify-between items-center mb-2">
+                              <div className="flex items-center gap-2">
+                                  <Target size={16} className="text-boss-primary" />
+                                  <span className="font-bold text-boss-dark dark:text-white">{goal.title}</span>
+                              </div>
+                              <span className="text-xs font-bold text-boss-muted">{completedSteps}/{totalSteps}</span>
                           </div>
-                          <span className="text-xs font-bold text-boss-muted">{goal.progress}%</span>
+                          <div className="w-full bg-zinc-100 dark:bg-zinc-800 h-2 rounded-full overflow-hidden">
+                              <div className="bg-boss-primary h-full transition-all" style={{ width: `${goal.progress}%` }}></div>
+                          </div>
                       </div>
-                      <div className="w-full bg-zinc-100 dark:bg-zinc-800 h-2 rounded-full overflow-hidden">
-                          <div className="bg-boss-primary h-full transition-all" style={{ width: `${goal.progress}%` }}></div>
-                      </div>
-                  </div>
-              ))}
+                  );
+              })}
           </div>
       </div>
 

@@ -479,6 +479,9 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
               const daysLeft = getDaysLeft(new Date(goal.deadline));
               const goalTasks = getGoalTasks(goal.id);
               const isCompleted = goal.progress === 100;
+              
+              const completedSteps = goal.steps.filter(s => s.completed).length;
+              const totalSteps = goal.steps.length;
 
               return (
                   <div key={goal.id} className="bg-white dark:bg-boss-darkcard rounded-3xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800 overflow-hidden transition-all duration-300">
@@ -522,7 +525,7 @@ const Goals: React.FC<GoalsProps> = ({ goals, onUpdateGoals, tasks, onUpdateTask
                                         textAnchor="middle" 
                                         className="text-[10px] font-bold fill-boss-dark dark:fill-white"
                                       >
-                                        {Math.round(goal.progress)}%
+                                        {completedSteps}/{totalSteps}
                                       </text>
                                   </svg>
                               </div>
