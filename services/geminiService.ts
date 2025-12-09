@@ -21,6 +21,14 @@ const cleanJsonString = (str: string) => {
   const firstOpen = cleaned.indexOf('{');
   const lastClose = cleaned.lastIndexOf('}');
   
+  // Also handle array responses
+  const firstOpenArr = cleaned.indexOf('[');
+  const lastCloseArr = cleaned.lastIndexOf(']');
+
+  if (firstOpenArr !== -1 && lastCloseArr !== -1 && (firstOpen === -1 || firstOpenArr < firstOpen)) {
+      return cleaned.substring(firstOpenArr, lastCloseArr + 1);
+  }
+
   if (firstOpen !== -1 && lastClose !== -1) {
     return cleaned.substring(firstOpen, lastClose + 1);
   }
@@ -166,5 +174,55 @@ export const suggestProgression = async (lastWorkout: string) => {
     return response.text;
   } catch (e) {
     return "Great job! Try adding 2.5kg next time.";
+  }
+};
+
+/**
+ * Generates a weekly meal prep plan.
+ */
+export const generateMealPlan = async (preferences: string, startDate: string, lang: 'en' | 'de' = 'en') => {
+  try {
+    const ai = getAiClient();
+    const languageName = lang === 'de' ? 'German' : 'English';
+
+    const systemInstruction = `You are a meal prep expert.
+Generate a meal prep plan for the next 7 days starting from ${startDate}.
+The user's preferences are: "${preferences || 'Healthy and balanced'}".
+Return a JSON array of objects.
+Each object must have:
+- dayOffset (integer 0-6)
+- plan (string, concise summary of the meal prep for that day, in ${languageName})
+
+Structure:
+[
+  { "dayOffset": 0, "plan": "..." },
+  ...
+]
+`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: "Generate 7 day meal prep plan.",
+      config: {
+        systemInstruction: systemInstruction,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              dayOffset: { type: Type.INTEGER },
+              plan: { type: Type.STRING }
+            },
+            required: ["dayOffset", "plan"]
+          }
+        }
+      }
+    });
+
+    return JSON.parse(cleanJsonString(response.text || "[]"));
+  } catch (error) {
+    console.error("Gemini Meal Plan Error:", error);
+    return [];
   }
 };

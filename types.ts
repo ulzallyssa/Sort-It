@@ -41,6 +41,24 @@ export interface Meal {
   imageUrl?: string;
 }
 
+export interface DailyStats {
+  date: string; // YYYY-MM-DD
+  caloriesIn: number;
+  caloriesBurned: number;
+  protein?: number;
+  carbs?: number;
+  fats?: number;
+}
+
+export interface MealPrep {
+  id: string;
+  date: string; // YYYY-MM-DD
+  breakfast?: string;
+  lunch?: string;
+  dinner?: string;
+  snack?: string;
+}
+
 export interface NutritionGoals {
   calories: number;
   protein: number;

@@ -1,178 +1,187 @@
-import React, { useState } from 'react';
-import { format, addDays, addWeeks, addMonths, isSameDay, isSameMonth, isSameWeek, isWithinInterval, getDaysInMonth, isToday, isYesterday, isTomorrow } from 'date-fns';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { format, addDays, addWeeks, addMonths, isSameDay, startOfWeek, endOfWeek, eachDayOfInterval, isToday, isYesterday, isTomorrow, startOfMonth, endOfMonth, isSameMonth } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
-import { Camera, Loader2, CheckCircle, Sparkles, Keyboard, Bot, Plus, Pencil, Save, X, Coffee, Utensils, Moon, Apple, ChevronRight, Trash2, ChevronLeft, RotateCcw, GlassWater, ShoppingCart, Check, AlertCircle } from 'lucide-react';
-import { Meal, NutritionGoals, MealCategory, ShoppingItem } from '../types';
-import { analyzeMeal } from '../services/geminiService';
+import { Plus, Save, X, ChevronRight, Trash2, ChevronLeft, RotateCcw, GlassWater, ShoppingCart, Check, Flame, Utensils, Settings, ChevronDown, ChevronUp, Leaf, Wheat, Cookie } from 'lucide-react';
+import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from 'recharts';
+import { Meal, NutritionGoals, ShoppingItem, DailyStats, MealPrep } from '../types';
 
-// Helpers to replace potentially missing date-fns exports
-const getStartOfWeek = (date: Date, { locale }: { locale: any }) => {
-  const weekStartsOn = locale?.options?.weekStartsOn ?? 0;
-  const day = date.getDay();
-  const diff = (day < weekStartsOn ? 7 : 0) + day - weekStartsOn;
-  const d = new Date(date);
-  d.setDate(d.getDate() - diff);
-  d.setHours(0, 0, 0, 0);
-  return d;
-};
+// --- Internal Helper Component for Auto-Resizing Textarea ---
+interface AutoTextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
+  value: string;
+}
 
-const getEndOfWeek = (date: Date, { locale }: { locale: any }) => {
-  const start = getStartOfWeek(date, { locale });
-  const end = new Date(start);
-  end.setDate(end.getDate() + 6);
-  end.setHours(23, 59, 59, 999);
-  return end;
+const AutoTextarea: React.FC<AutoTextareaProps> = ({ value, className, ...props }) => {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (textareaRef.current) {
+      // Reset height to auto to correctly calculate scrollHeight if text shrinks
+      textareaRef.current.style.height = 'auto';
+      // Set height to scrollHeight to fit content
+      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
+    }
+  }, [value]);
+
+  return (
+    <textarea
+      ref={textareaRef}
+      value={value}
+      className={`${className} overflow-hidden`}
+      rows={1}
+      {...props}
+    />
+  );
 };
 
 interface NutritionProps {
-  meals: Meal[];
+  meals: Meal[]; // Retained for Water tracking
   onUpdateMeals: (meals: Meal[]) => void;
+  
+  dailyStats: DailyStats[];
+  onUpdateDailyStats: (stats: DailyStats[]) => void;
+  
+  mealPreps: MealPrep[];
+  onUpdateMealPreps: (preps: MealPrep[]) => void;
+
   goals: NutritionGoals;
   onUpdateGoals: (goals: NutritionGoals) => void;
+  
   shoppingList: ShoppingItem[];
   onUpdateShoppingList: (items: ShoppingItem[]) => void;
+  
   lang: 'en' | 'de';
 }
 
 type ViewMode = 'day' | 'week' | 'month';
 
-const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUpdateGoals, shoppingList, onUpdateShoppingList, lang }) => {
+const Nutrition: React.FC<NutritionProps> = ({ 
+    meals, onUpdateMeals, 
+    dailyStats, onUpdateDailyStats,
+    mealPreps, onUpdateMealPreps,
+    goals, onUpdateGoals, 
+    shoppingList, onUpdateShoppingList, 
+    lang 
+}) => {
   
   // Date & View State
   const [currentDate, setCurrentDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('day');
-
-  // View State
-  const [activeSection, setActiveSection] = useState<MealCategory | null>(null);
-  const [showShoppingList, setShowShoppingList] = useState(false);
   
-  const [isAddingFood, setIsAddingFood] = useState(false);
-  const [editingMealId, setEditingMealId] = useState<string | null>(null);
+  // Collapsible State for Week View
+  const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
 
-  // Shopping List State
-  const [newItemName, setNewItemName] = useState('');
+  // Stats View Mode (Avg vs Total) for Week/Month
+  const [statsViewMode, setStatsViewMode] = useState<'avg' | 'total'>('avg');
 
-  // AI Mode State
-  const [description, setDescription] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [imageBase64, setImageBase64] = useState<string | null>(null);
-  const [aiError, setAiError] = useState<string | null>(null);
-
-  // Manual Mode State
-  const [entryMode, setEntryMode] = useState<'ai' | 'manual'>('ai');
-  const [manualForm, setManualForm] = useState({
-    name: '',
-    calories: '',
-    protein: '',
-    carbs: '',
-    fats: ''
+  // UI State
+  const [showShoppingList, setShowShoppingList] = useState(false);
+  const [isEditingStats, setIsEditingStats] = useState(false);
+  const [isEditingGoal, setIsEditingGoal] = useState(false);
+  
+  // Manual Stats Form
+  const [statsForm, setStatsForm] = useState({
+      caloriesIn: '',
+      caloriesBurned: '',
+      protein: '',
+      carbs: '',
+      fats: ''
   });
 
-  // Goal Editing State
-  const [isEditingGoals, setIsEditingGoals] = useState(false);
-  const [editGoalsForm, setEditGoalsForm] = useState(goals);
+  // Goal Form
+  const [goalForm, setGoalForm] = useState({
+      calories: '',
+      protein: '',
+      carbs: '',
+      fats: ''
+  });
 
-  // Swipe State
-  const [touchStart, setTouchStart] = useState<number | null>(null);
-  const [touchEnd, setTouchEnd] = useState<number | null>(null);
+  // Shopping List Input
+  const [newItemName, setNewItemName] = useState('');
 
   const locale = lang === 'de' ? de : enUS;
+
+  // Set default expanded day when component mounts or view changes
+  useEffect(() => {
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
+    setExpandedDays({ [todayStr]: true });
+  }, []);
 
   const texts = {
     en: {
       title: "Nutrition",
-      logPlaceholder: "e.g., Oatmeal with berries and almonds",
-      analyze: "Analyze with AI",
-      analyzing: "Thinking...",
-      today: "Today's Goals",
-      week: "Weekly Goals",
-      month: "Monthly Goals",
-      cals: "Calories",
-      protein: "Protein",
-      carbs: "Carbs",
-      fats: "Fats",
-      aiTab: "AI Scan",
-      manualTab: "Manual Entry",
-      manualName: "Food Name (e.g. Mayo)",
-      addLog: "Add Food",
-      updateLog: "Update Food",
-      scanOrType: "Type description or upload photo",
+      today: "Energy Balance",
+      overview: "Overview",
+      shoppingList: "Shopping List",
+      hydration: "Hydration",
+      mealPrep: "Meal Plan",
+      tabs: { day: "Day", week: "Week", month: "Month" },
+      kcalIn: "Intake",
+      kcalOut: "Burned",
+      net: "Net",
       remaining: "Remaining",
-      consumed: "Consumed",
-      saveGoals: "Save Goals",
-      editGoals: "Edit Goals",
+      goal: "Goal",
+      updateStats: "Update Log",
+      setGoal: "Set Goal",
+      editGoal: "Edit Goals",
+      save: "Save",
+      addItem: "Add item",
+      noItems: "Your list is empty.",
+      glasses: "glasses",
+      prepPlaceholder: "Plan your meal...",
       breakfast: "Breakfast",
       lunch: "Lunch",
       dinner: "Dinner",
       snack: "Snacks",
-      back: "Back",
-      emptySection: "No food logged yet.",
-      add: "Add",
-      addMore: "Add More",
-      nutrients: "Nutrients",
-      yesterday: "Yesterday",
-      tomorrow: "Tomorrow",
-      tabs: { day: "Day", week: "Week", month: "Month" },
-      jumpToToday: "Go to Today",
-      hydration: "Hydration",
-      glasses: "glasses",
-      shoppingList: "Shopping List",
-      addItem: "Add to list",
-      noItems: "Your list is empty.",
-      clearChecked: "Clear checked",
-      items: "items",
-      aiError: "Could not analyze food. Please try again.",
+      completed: "Completed",
+      dailyGoal: "Daily Goal",
+      macros: "Macros",
+      protein: "Protein",
+      carbs: "Carbs",
+      fat: "Fat",
+      g: "g",
+      average: "Average",
+      total: "Total"
     },
     de: {
       title: "Ernährung",
-      logPlaceholder: "z.B. Haferbrei mit Beeren und Mandeln",
-      analyze: "Mit AI analysieren",
-      analyzing: "Analysiere...",
-      today: "Tagesziele",
-      week: "Wochenziele",
-      month: "Monatsziele",
-      cals: "Kalorien",
-      protein: "Protein",
-      carbs: "KH",
-      fats: "Fett",
-      aiTab: "AI Scan",
-      manualTab: "Manuell",
-      manualName: "Name (z.B. Mayo)",
-      addLog: "Hinzufügen",
-      updateLog: "Aktualisieren",
-      scanOrType: "Beschreibung oder Foto",
+      today: "Energiebilanz",
+      overview: "Übersicht",
+      shoppingList: "Einkaufsliste",
+      hydration: "Wasser",
+      mealPrep: "Speiseplan",
+      tabs: { day: "Tag", week: "Woche", month: "Monat" },
+      kcalIn: "Aufnahme",
+      kcalOut: "Verbrannt",
+      net: "Netto",
       remaining: "Verbleibend",
-      consumed: "Gegessen",
-      saveGoals: "Ziele speichern",
-      editGoals: "Ziele bearbeiten",
+      goal: "Ziel",
+      updateStats: "Loggen",
+      setGoal: "Ziel setzen",
+      editGoal: "Ziele bearbeiten",
+      save: "Speichern",
+      addItem: "Hinzufügen",
+      noItems: "Liste ist leer.",
+      glasses: "Gläser",
+      prepPlaceholder: "Plan eingeben...",
       breakfast: "Frühstück",
       lunch: "Mittagessen",
       dinner: "Abendessen",
       snack: "Snacks",
-      back: "Zurück",
-      emptySection: "Noch nichts eingetragen.",
-      add: "Hinzufügen",
-      addMore: "Mehr hinzufügen",
-      nutrients: "Nährwerte",
-      yesterday: "Gestern",
-      tomorrow: "Morgen",
-      tabs: { day: "Tag", week: "Woche", month: "Monat" },
-      jumpToToday: "Zu Heute",
-      hydration: "Hydration",
-      glasses: "Gläser",
-      shoppingList: "Einkaufsliste",
-      addItem: "Hinzufügen",
-      noItems: "Deine Liste ist leer.",
-      clearChecked: "Erledigte löschen",
-      items: "Artikel",
-      aiError: "Konnte Essen nicht analysieren. Bitte erneut versuchen."
+      completed: "Erledigt",
+      dailyGoal: "Tagesziel",
+      macros: "Makros",
+      protein: "Eiweiß",
+      carbs: "Kohlenh.",
+      fat: "Fett",
+      g: "g",
+      average: "Durchschnitt",
+      total: "Gesamt"
     }
   };
 
   const t = texts[lang];
 
-  // --- Helpers & Navigation ---
-
+  // --- Helpers ---
   const handleNext = () => {
     if (viewMode === 'day') setCurrentDate(d => addDays(d, 1));
     if (viewMode === 'week') setCurrentDate(d => addWeeks(d, 1));
@@ -185,193 +194,130 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
     if (viewMode === 'month') setCurrentDate(d => addMonths(d, -1));
   };
 
-  const isCurrentInterval = () => {
-    const now = new Date();
-    if (viewMode === 'day') return isSameDay(currentDate, now);
-    if (viewMode === 'week') return isSameWeek(currentDate, now, { locale, weekStartsOn: locale?.options?.weekStartsOn ?? 0 });
-    if (viewMode === 'month') return isSameMonth(currentDate, now);
-    return false;
-  };
-
   const getDateTitle = () => {
     if (viewMode === 'day') {
       if (isToday(currentDate)) return lang === 'en' ? "Today" : "Heute";
-      if (isYesterday(currentDate)) return t.yesterday;
-      if (isTomorrow(currentDate)) return t.tomorrow;
+      if (isYesterday(currentDate)) return lang === 'en' ? "Yesterday" : "Gestern";
+      if (isTomorrow(currentDate)) return lang === 'en' ? "Tomorrow" : "Morgen";
       return format(currentDate, 'EEEE, d. MMM', { locale });
     }
     if (viewMode === 'week') {
-      const start = getStartOfWeek(currentDate, { locale });
-      const end = getEndOfWeek(currentDate, { locale });
+      const start = startOfWeek(currentDate, { weekStartsOn: 1 });
+      const end = endOfWeek(currentDate, { weekStartsOn: 1 });
       return `${format(start, 'd. MMM')} - ${format(end, 'd. MMM')}`;
     }
     if (viewMode === 'month') {
-      return format(currentDate, 'MMMM yyyy', { locale });
+        return format(currentDate, 'MMMM yyyy', { locale });
     }
     return '';
   };
 
-  const getGoalTitle = () => {
-    if (viewMode === 'week') return t.week;
-    if (viewMode === 'month') return t.month;
-    return t.today;
-  };
-
-  // Swipe Logic
-  const onTouchStart = (e: React.TouchEvent) => {
-    setTouchEnd(null);
-    setTouchStart(e.targetTouches[0].clientX);
-  };
-
-  const onTouchMove = (e: React.TouchEvent) => {
-    setTouchEnd(e.targetTouches[0].clientX);
-  };
-
-  const onTouchEnd = () => {
-    if (!touchStart || !touchEnd) return;
-    const distance = touchStart - touchEnd;
-    const minSwipeDistance = 50;
-    const isLeftSwipe = distance > minSwipeDistance;
-    const isRightSwipe = distance < -minSwipeDistance;
-
-    if (isLeftSwipe) handlePrev(); // User explicit request: Left = Yesterday
-    if (isRightSwipe) handleNext(); // User explicit request: Right = Tomorrow
-  };
-
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImageBase64(reader.result as string);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const handleAnalyze = async () => {
-    if ((!description && !imageBase64) || !activeSection) return;
-    setLoading(true);
-    setAiError(null);
-    try {
-      const result = await analyzeMeal(description, imageBase64 || undefined);
-      if (result) {
-        const newMeal: Meal = {
-          id: Date.now().toString(),
-          name: description || 'Photo Log',
-          date: currentDate,
-          category: activeSection,
-          calories: result.calories,
-          protein: result.protein,
-          carbs: result.carbs,
-          fats: result.fats,
-          imageUrl: imageBase64 || undefined
-        };
-        onUpdateMeals([...meals, newMeal]);
-        setDescription('');
-        setImageBase64(null);
-        setIsAddingFood(false);
-      } else {
-        setAiError(t.aiError);
-      }
-    } catch (error) {
-      console.error(error);
-      setAiError(t.aiError);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleManualSubmit = () => {
-    if (!manualForm.name || !activeSection) return;
+  // --- Data Aggregation for Week/Month ---
+  const aggregateData = useMemo(() => {
+    let start, end;
+    if (viewMode === 'day') return null;
     
-    if (editingMealId) {
-      // Update existing
-      const updatedMeals = meals.map(m => {
-        if (m.id === editingMealId) {
-          return {
-            ...m,
-            name: manualForm.name,
-            calories: Number(manualForm.calories) || 0,
-            protein: Number(manualForm.protein) || 0,
-            carbs: Number(manualForm.carbs) || 0,
-            fats: Number(manualForm.fats) || 0
-          };
-        }
-        return m;
-      });
-      onUpdateMeals(updatedMeals);
-      setEditingMealId(null);
+    if (viewMode === 'week') {
+        start = startOfWeek(currentDate, { weekStartsOn: 1 });
+        end = endOfWeek(currentDate, { weekStartsOn: 1 });
     } else {
-      // Add new
-      const newMeal: Meal = {
-        id: Date.now().toString(),
-        name: manualForm.name,
-        date: currentDate,
-        category: activeSection,
-        calories: Number(manualForm.calories) || 0,
-        protein: Number(manualForm.protein) || 0,
-        carbs: Number(manualForm.carbs) || 0,
-        fats: Number(manualForm.fats) || 0
-      };
-      onUpdateMeals([...meals, newMeal]);
+        start = startOfMonth(currentDate);
+        end = endOfMonth(currentDate);
     }
-    
-    setManualForm({ name: '', calories: '', protein: '', carbs: '', fats: '' });
-    setIsAddingFood(false);
-  };
 
-  const handleDeleteMeal = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    onUpdateMeals(meals.filter(m => m.id !== id));
-  };
-
-  const startEditing = (meal: Meal) => {
-    setManualForm({
-      name: meal.name,
-      calories: meal.calories.toString(),
-      protein: meal.protein.toString(),
-      carbs: meal.carbs.toString(),
-      fats: meal.fats.toString()
+    const days = eachDayOfInterval({ start, end });
+    const data = days.map(day => {
+        const dateStr = format(day, 'yyyy-MM-dd');
+        const stat = dailyStats.find(s => s.date === dateStr) || { caloriesIn: 0, caloriesBurned: 0, protein: 0, carbs: 0, fats: 0 };
+        return {
+            date: dateStr,
+            dayLabel: format(day, viewMode === 'week' ? 'EEE' : 'd'),
+            ...stat
+        };
     });
-    setEntryMode('manual');
-    setEditingMealId(meal.id);
-    setIsAddingFood(true);
-  };
 
-  const saveGoals = () => {
-    onUpdateGoals(editGoalsForm);
-    setIsEditingGoals(false);
-  };
+    const activeDays = data.filter(d => d.caloriesIn > 0).length || 1;
+    
+    const totals = data.reduce((acc, curr) => ({
+        caloriesIn: acc.caloriesIn + (curr.caloriesIn || 0),
+        caloriesBurned: acc.caloriesBurned + (curr.caloriesBurned || 0),
+        protein: acc.protein + (curr.protein || 0),
+        carbs: acc.carbs + (curr.carbs || 0),
+        fats: acc.fats + (curr.fats || 0)
+    }), { caloriesIn: 0, caloriesBurned: 0, protein: 0, carbs: 0, fats: 0 });
 
-  // --- Shopping List Helpers ---
-  const handleAddShoppingItem = () => {
-    if (!newItemName.trim()) return;
-    const newItem: ShoppingItem = {
-        id: Date.now().toString(),
-        name: newItemName.trim(),
-        completed: false
+    const avgs = {
+        caloriesIn: Math.round(totals.caloriesIn / activeDays),
+        caloriesBurned: Math.round(totals.caloriesBurned / activeDays),
+        protein: Math.round(totals.protein / activeDays),
+        carbs: Math.round(totals.carbs / activeDays),
+        fats: Math.round(totals.fats / activeDays)
     };
-    onUpdateShoppingList([...shoppingList, newItem]);
-    setNewItemName('');
+
+    return { data, avgs, totals, activeDays };
+  }, [viewMode, currentDate, dailyStats]);
+
+
+  // --- Daily Stats Logic ---
+  const currentStat = dailyStats.find(s => s.date === format(currentDate, 'yyyy-MM-dd')) || { caloriesIn: 0, caloriesBurned: 0, protein: 0, carbs: 0, fats: 0 };
+  const remainingCalories = (goals.calories + currentStat.caloriesBurned) - currentStat.caloriesIn;
+
+  const handleSaveStats = () => {
+      const dateStr = format(currentDate, 'yyyy-MM-dd');
+      const newStats = [...dailyStats];
+      const index = newStats.findIndex(s => s.date === dateStr);
+      
+      const entry: DailyStats = {
+          date: dateStr,
+          caloriesIn: Number(statsForm.caloriesIn) || 0,
+          caloriesBurned: Number(statsForm.caloriesBurned) || 0,
+          protein: Number(statsForm.protein) || 0,
+          carbs: Number(statsForm.carbs) || 0,
+          fats: Number(statsForm.fats) || 0
+      };
+
+      if (index >= 0) {
+          newStats[index] = entry;
+      } else {
+          newStats.push(entry);
+      }
+      onUpdateDailyStats(newStats);
+      setIsEditingStats(false);
   };
 
-  const toggleShoppingItem = (id: string) => {
-    const updated = shoppingList.map(item => 
-        item.id === id ? { ...item, completed: !item.completed } : item
-    );
-    onUpdateShoppingList(updated);
+  const openStatsModal = () => {
+      setStatsForm({
+          caloriesIn: currentStat.caloriesIn ? currentStat.caloriesIn.toString() : '',
+          caloriesBurned: currentStat.caloriesBurned ? currentStat.caloriesBurned.toString() : '',
+          protein: currentStat.protein ? currentStat.protein.toString() : '',
+          carbs: currentStat.carbs ? currentStat.carbs.toString() : '',
+          fats: currentStat.fats ? currentStat.fats.toString() : ''
+      });
+      setIsEditingStats(true);
   };
 
-  const deleteShoppingItem = (id: string) => {
-    onUpdateShoppingList(shoppingList.filter(item => item.id !== id));
+  // --- Goal Setting Logic ---
+  const openGoalModal = () => {
+      setGoalForm({
+          calories: goals.calories.toString(),
+          protein: goals.protein.toString(),
+          carbs: goals.carbs.toString(),
+          fats: goals.fats.toString()
+      });
+      setIsEditingGoal(true);
   };
 
-  const clearCompletedShoppingItems = () => {
-    onUpdateShoppingList(shoppingList.filter(item => !item.completed));
+  const handleSaveGoal = () => {
+      onUpdateGoals({
+          calories: Number(goalForm.calories) || 2000,
+          protein: Number(goalForm.protein) || 0,
+          carbs: Number(goalForm.carbs) || 0,
+          fats: Number(goalForm.fats) || 0
+      });
+      setIsEditingGoal(false);
   };
 
-  // --- Water Tracker Helpers ---
+  // --- Hydration Logic ---
   const currentWaterMeals = meals.filter(m => {
     const mealDate = new Date(m.date);
     return isSameDay(mealDate, currentDate) && m.category === 'water';
@@ -396,87 +342,85 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
     onUpdateMeals(meals.filter(m => m.id !== id));
   };
 
-  // --- Data aggregations & Filtering ---
-
-  const currentMeals = meals.filter(m => {
-    const mealDate = new Date(m.date);
-    if (viewMode === 'day') {
-      return isSameDay(mealDate, currentDate);
-    } else if (viewMode === 'week') {
-      return isWithinInterval(mealDate, {
-        start: getStartOfWeek(currentDate, { locale }),
-        end: getEndOfWeek(currentDate, { locale })
-      });
-    } else {
-      // Month
-      return isSameMonth(mealDate, currentDate);
-    }
-  });
-
-  // Goal Multiplier
-  let goalMultiplier = 1;
-  if (viewMode === 'week') goalMultiplier = 7;
-  if (viewMode === 'month') goalMultiplier = getDaysInMonth(currentDate);
-
-  const activeGoals = {
-    calories: Math.round(goals.calories * goalMultiplier),
-    protein: Math.round(goals.protein * goalMultiplier),
-    carbs: Math.round(goals.carbs * goalMultiplier),
-    fats: Math.round(goals.fats * goalMultiplier),
-  };
-
-  const totalMacros = currentMeals.reduce((acc, meal) => ({
-    calories: acc.calories + meal.calories,
-    protein: acc.protein + meal.protein,
-    carbs: acc.carbs + meal.carbs,
-    fats: acc.fats + meal.fats,
-  }), { calories: 0, protein: 0, carbs: 0, fats: 0 });
-
-  const getCategoryMeals = (cat: MealCategory) => currentMeals.filter(m => (m.category || 'snack') === cat);
-  const getCategoryCalories = (cat: MealCategory) => getCategoryMeals(cat).reduce((acc, m) => acc + m.calories, 0);
+  // --- Meal Prep Logic ---
+  const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
+  const weekDays = eachDayOfInterval({ start: weekStart, end: addDays(weekStart, 6) });
   
-  const getCategoryMacros = (cat: MealCategory) => {
-    const catMeals = getCategoryMeals(cat);
-    return catMeals.reduce((acc, m) => ({
-      calories: acc.calories + m.calories,
-      protein: acc.protein + m.protein,
-      carbs: acc.carbs + m.carbs,
-      fats: acc.fats + m.fats,
-    }), { calories: 0, protein: 0, carbs: 0, fats: 0 });
+  // For Month View
+  const monthStart = startOfMonth(currentDate);
+  const monthEnd = endOfMonth(currentDate);
+  const monthDays = eachDayOfInterval({ start: monthStart, end: monthEnd });
+
+  const getPrepForDay = (date: Date) => {
+      const dateStr = format(date, 'yyyy-MM-dd');
+      return mealPreps.find(p => p.date === dateStr) || { id: '', date: dateStr };
   };
 
-  // SVG Circle Calculations
-  const radius = 60;
-  const stroke = 10;
-  const normalizedRadius = radius - stroke / 2;
-  const circumference = normalizedRadius * 2 * Math.PI;
-  const calProgress = Math.min(totalMacros.calories / activeGoals.calories, 1);
-  const strokeDashoffset = circumference - calProgress * circumference;
-  const remainingCals = Math.max(0, Math.round(activeGoals.calories - totalMacros.calories));
+  const getStatsForDay = (date: Date) => {
+      const dateStr = format(date, 'yyyy-MM-dd');
+      return dailyStats.find(s => s.date === dateStr) || { caloriesIn: 0, caloriesBurned: 0, protein: 0, carbs: 0, fats: 0 };
+  };
 
-  const sections: { id: MealCategory, label: string, icon: React.ElementType, color: string, bgColor: string }[] = [
-    { id: 'breakfast', label: t.breakfast, icon: Coffee, color: 'text-orange-500', bgColor: 'bg-orange-50' },
-    { id: 'lunch', label: t.lunch, icon: Utensils, color: 'text-yellow-600', bgColor: 'bg-yellow-50' },
-    { id: 'dinner', label: t.dinner, icon: Moon, color: 'text-indigo-500', bgColor: 'bg-indigo-50' },
-    { id: 'snack', label: t.snack, icon: Apple, color: 'text-green-500', bgColor: 'bg-green-50' },
-  ];
+  const handleUpdatePrep = (date: Date, field: keyof MealPrep, value: string) => {
+      const dateStr = format(date, 'yyyy-MM-dd');
+      const newPreps = [...mealPreps];
+      const index = newPreps.findIndex(p => p.date === dateStr);
+      
+      if (index >= 0) {
+          newPreps[index] = { ...newPreps[index], [field]: value };
+      } else {
+          newPreps.push({
+              id: Date.now().toString(),
+              date: dateStr,
+              [field]: value
+          } as MealPrep);
+      }
+      onUpdateMealPreps(newPreps);
+  };
 
-  const isCurrent = isCurrentInterval();
+  const toggleDayExpansion = (dateStr: string) => {
+    setExpandedDays(prev => ({
+        ...prev,
+        [dateStr]: !prev[dateStr]
+    }));
+  };
+
+  // --- Shopping List Logic ---
+  const handleAddShoppingItem = () => {
+    if (!newItemName.trim()) return;
+    const newItem: ShoppingItem = {
+        id: Date.now().toString(),
+        name: newItemName.trim(),
+        completed: false
+    };
+    onUpdateShoppingList([...shoppingList, newItem]);
+    setNewItemName('');
+  };
+
+  const toggleShoppingItem = (id: string) => {
+    const updated = shoppingList.map(item => 
+        item.id === id ? { ...item, completed: !item.completed } : item
+    );
+    onUpdateShoppingList(updated);
+  };
+
+  const deleteShoppingItem = (id: string) => {
+    onUpdateShoppingList(shoppingList.filter(item => item.id !== id));
+  };
+
+  // Helper to click a day in month view to switch to day view
+  const handleMonthDayClick = (day: Date) => {
+      setCurrentDate(day);
+      setViewMode('day');
+  };
 
   return (
-    <div 
-        className="pb-20 min-h-[80vh]"
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
-    >
-      
-      {/* Header & Navigation */}
-      <div className="flex justify-between items-center mb-4">
-        {!activeSection && !showShoppingList ? (
+    <div className="pb-24 min-h-[80vh]">
+      {/* Header */}
+      <div className="flex justify-between items-center mb-6">
+        {!showShoppingList ? (
            <div className="flex items-center space-x-4 w-full">
              <h2 className="text-2xl font-bold text-boss-dark dark:text-white whitespace-nowrap">{t.title}</h2>
-             {/* View Toggles */}
              <div className="flex bg-boss-secondary/20 dark:bg-zinc-800 p-1 rounded-lg flex-1 max-w-[200px]">
                 {(['day', 'week', 'month'] as const).map((mode) => (
                   <button
@@ -490,528 +434,458 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
              </div>
            </div>
         ) : (
-           <>
-              <button onClick={() => { setActiveSection(null); setShowShoppingList(false); setIsAddingFood(false); setEditingMealId(null); }} className="flex items-center text-boss-primary font-semibold">
-                  <ChevronLeft className="w-5 h-5 mr-1" />
-                  {t.back}
-              </button>
-              <div className="flex-1 text-center font-bold text-lg text-boss-dark dark:text-white">
-                 {showShoppingList ? t.shoppingList : sections.find(s => s.id === activeSection)?.label}
-              </div>
-              <div className="w-16 flex justify-end">
-                 {/* Spacer */}
-              </div>
-           </>
+           <button onClick={() => setShowShoppingList(false)} className="flex items-center text-boss-primary font-semibold">
+              <ChevronLeft className="w-5 h-5 mr-1" />
+              Back
+           </button>
         )}
       </div>
 
-      {/* Date Navigator (Visible in Overview) */}
-      {!activeSection && !showShoppingList && (
-        <div className="flex items-center justify-between mb-6 bg-white dark:bg-zinc-900 p-2 rounded-xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800">
-            <button onClick={handlePrev} className="p-2 hover:bg-boss-secondary/20 dark:hover:bg-zinc-800 rounded-lg transition-colors">
-                <ChevronLeft className="w-5 h-5 text-boss-muted dark:text-zinc-400" />
-            </button>
-            <div className="flex flex-col items-center cursor-pointer" onClick={() => !isCurrent && setCurrentDate(new Date())}>
-                <span className="font-bold text-boss-dark dark:text-white text-lg">{getDateTitle()}</span>
-                {/* Contextual Year or Jump Button */}
-                {!isCurrent ? (
-                    <button 
-                        onClick={(e) => { e.stopPropagation(); setCurrentDate(new Date()); }} 
-                        className="flex items-center text-[10px] text-boss-primary uppercase font-bold mt-0.5 hover:underline animate-in fade-in"
-                    >
-                        <RotateCcw size={10} className="mr-1"/>
-                        {t.jumpToToday}
-                    </button>
-                ) : (
-                    viewMode !== 'month' && <span className="text-[10px] text-boss-muted uppercase font-bold">{format(currentDate, 'yyyy')}</span>
-                )}
+      {!showShoppingList && (
+        <>
+            {/* Date Nav */}
+            <div className="flex items-center justify-between mb-6 bg-white dark:bg-zinc-900 p-2 rounded-xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800">
+                <button onClick={handlePrev} className="p-2 hover:bg-boss-secondary/20 dark:hover:bg-zinc-800 rounded-lg transition-colors">
+                    <ChevronLeft className="w-5 h-5 text-boss-muted dark:text-zinc-400" />
+                </button>
+                <div className="flex flex-col items-center cursor-pointer" onClick={() => setCurrentDate(new Date())}>
+                    <span className="font-bold text-boss-dark dark:text-white text-lg">{getDateTitle()}</span>
+                    {!isToday(currentDate) && viewMode === 'day' && (
+                         <span className="text-[10px] text-boss-primary font-bold uppercase flex items-center gap-1"><RotateCcw size={10}/> Today</span>
+                    )}
+                </div>
+                <button onClick={handleNext} className="p-2 hover:bg-boss-secondary/20 dark:hover:bg-zinc-800 rounded-lg transition-colors">
+                    <ChevronRight className="w-5 h-5 text-boss-muted dark:text-zinc-400" />
+                </button>
             </div>
-            <button onClick={handleNext} className="p-2 hover:bg-boss-secondary/20 dark:hover:bg-zinc-800 rounded-lg transition-colors">
-                <ChevronRight className="w-5 h-5 text-boss-muted dark:text-zinc-400" />
-            </button>
-        </div>
-      )}
 
-      {/* --- OVERVIEW MODE --- */}
-      {!activeSection && !showShoppingList && (
-        <div className="animate-in slide-in-from-left duration-300">
-           
-           {/* Summary Card (Rings) */}
-           <div className="bg-white dark:bg-boss-darkcard border border-boss-secondary/30 dark:border-zinc-800 p-6 rounded-3xl shadow-sm mb-8 relative overflow-hidden">
-                {/* Background Decoration */}
-                <div className="absolute top-0 right-0 w-48 h-48 bg-gradient-to-bl from-boss-secondary/20 to-transparent dark:from-boss-primary/10 rounded-full blur-3xl -translate-y-10 translate-x-10 pointer-events-none"></div>
-
-                <div className="flex justify-between items-center mb-4 relative z-10">
-                    <h3 className="font-bold text-lg text-boss-dark dark:text-white">{isEditingGoals ? t.editGoals : getGoalTitle()}</h3>
-                    <button 
-                        onClick={() => {
-                            if (isEditingGoals) {
-                                setIsEditingGoals(false);
-                                setEditGoalsForm(goals); // Reset
-                            } else {
-                                setIsEditingGoals(true);
-                                setEditGoalsForm(goals);
+            {/* --- VIEW MODE: MONTH CALENDAR GRID --- */}
+            {viewMode === 'month' && (
+                <div className="bg-white dark:bg-boss-darkcard p-4 rounded-3xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800 mb-6 animate-in fade-in">
+                    <div className="grid grid-cols-7 mb-2 text-center text-[10px] uppercase font-bold text-boss-muted">
+                        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
+                            <div key={i}>{d}</div>
+                        ))}
+                    </div>
+                    <div className="grid grid-cols-7 gap-1">
+                        {/* Empty slots for start of month */}
+                        {Array.from({ length: (startOfMonth(currentDate).getDay() + 6) % 7 }).map((_, i) => (
+                            <div key={`empty-${i}`} className="aspect-square"></div>
+                        ))}
+                        
+                        {monthDays.map(day => {
+                            const stats = getStatsForDay(day);
+                            const percent = Math.min((stats.caloriesIn / goals.calories) * 100, 100);
+                            const isSelectedMonth = isSameMonth(day, currentDate);
+                            const isTodayDay = isToday(day);
+                            
+                            // Color logic: < 80% = yellow, 80-110% = green, > 110% = red (over)
+                            let colorClass = 'bg-zinc-200 dark:bg-zinc-800';
+                            if (stats.caloriesIn > 0) {
+                                if (percent < 80) colorClass = 'bg-yellow-400';
+                                else if (percent <= 110) colorClass = 'bg-green-500';
+                                else colorClass = 'bg-red-400';
                             }
-                        }}
-                        className="p-2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-boss-secondary/30 hover:text-boss-primary transition-colors"
-                    >
-                        {isEditingGoals ? <X size={16}/> : <Pencil size={16} />}
-                    </button>
+
+                            return (
+                                <button 
+                                    key={day.toISOString()}
+                                    onClick={() => handleMonthDayClick(day)}
+                                    className={`aspect-square rounded-xl flex flex-col items-center justify-center relative hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors ${!isSelectedMonth ? 'opacity-30' : ''} ${isTodayDay ? 'border-2 border-boss-primary' : ''}`}
+                                >
+                                    <span className={`text-xs font-bold mb-1 ${isTodayDay ? 'text-boss-primary' : 'text-boss-dark dark:text-white'}`}>{format(day, 'd')}</span>
+                                    {stats.caloriesIn > 0 && (
+                                        <div className={`w-1.5 h-1.5 rounded-full ${colorClass}`}></div>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
+            {/* --- ENERGY BALANCE SECTION (All Views) --- */}
+            <div className="bg-white dark:bg-boss-darkcard p-6 rounded-3xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800 mb-6 relative overflow-hidden group">
+                <div className="absolute top-0 right-0 w-32 h-32 bg-orange-100 dark:bg-orange-900/20 rounded-full -translate-y-16 translate-x-8 blur-3xl"></div>
+                
+                <div className="flex justify-between items-start mb-6 relative z-10">
+                    <div className="flex items-center gap-2">
+                            <div className="bg-orange-100 dark:bg-orange-900/30 p-2 rounded-full text-orange-600 dark:text-orange-400">
+                            <Flame size={20} />
+                            </div>
+                            <h3 className="font-bold text-lg text-boss-dark dark:text-white">
+                                {viewMode === 'day' ? t.today : t.overview}
+                            </h3>
+                    </div>
+                    {viewMode === 'day' && (
+                        <button onClick={openStatsModal} className="text-xs bg-zinc-100 dark:bg-zinc-800 px-3 py-1.5 rounded-lg font-bold hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors">
+                            {t.updateStats}
+                        </button>
+                    )}
                 </div>
 
-                {isEditingGoals ? (
-                    /* Edit Goals Form (Always edits Daily Goals base) */
-                    <div className="animate-in fade-in space-y-4 relative z-10">
-                         <p className="text-xs text-boss-muted text-center mb-2">Edit your <strong>daily</strong> targets.</p>
-                         <div className="grid grid-cols-2 gap-4">
-                            <div>
-                                 <label className="block text-[10px] font-bold text-boss-muted uppercase mb-1">{t.cals}</label>
-                                 <input 
-                                    type="number" 
-                                    value={editGoalsForm.calories} 
-                                    onChange={e => setEditGoalsForm({...editGoalsForm, calories: Number(e.target.value)})}
-                                    className="w-full p-2 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-center font-bold"
-                                 />
+                {viewMode === 'day' ? (
+                    // --- DAY VIEW: Editable Stats ---
+                    <>
+                        <div className="grid grid-cols-2 gap-8 relative z-10 mb-6">
+                            <div className="flex flex-col items-center">
+                                <span className="text-3xl font-black text-boss-dark dark:text-white">{currentStat.caloriesIn || 0}</span>
+                                <span className="text-xs font-bold text-boss-muted uppercase tracking-wider">{t.kcalIn}</span>
                             </div>
-                            <div>
-                                 <label className="block text-[10px] font-bold text-boss-muted uppercase mb-1">{t.protein} (g)</label>
-                                 <input 
-                                    type="number" 
-                                    value={editGoalsForm.protein} 
-                                    onChange={e => setEditGoalsForm({...editGoalsForm, protein: Number(e.target.value)})}
-                                    className="w-full p-2 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-center font-bold"
-                                 />
+                            <div className="flex flex-col items-center border-l border-zinc-100 dark:border-zinc-800">
+                                <span className="text-3xl font-black text-orange-500">{currentStat.caloriesBurned || 0}</span>
+                                <span className="text-xs font-bold text-boss-muted uppercase tracking-wider">{t.kcalOut}</span>
                             </div>
-                            <div>
-                                 <label className="block text-[10px] font-bold text-boss-muted uppercase mb-1">{t.carbs} (g)</label>
-                                 <input 
-                                    type="number" 
-                                    value={editGoalsForm.carbs} 
-                                    onChange={e => setEditGoalsForm({...editGoalsForm, carbs: Number(e.target.value)})}
-                                    className="w-full p-2 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-center font-bold"
-                                 />
+                        </div>
+
+                        <div className="bg-zinc-50 dark:bg-zinc-900/50 rounded-xl p-4 relative z-10 mb-4">
+                            <div className="flex justify-between text-sm font-medium mb-2">
+                                <span className="text-boss-dark dark:text-zinc-300">{t.remaining}</span>
+                                <span className={`font-bold ${remainingCalories < 0 ? 'text-red-500' : 'text-green-500'}`}>
+                                    {remainingCalories} kcal
+                                </span>
                             </div>
-                            <div>
-                                 <label className="block text-[10px] font-bold text-boss-muted uppercase mb-1">{t.fats} (g)</label>
-                                 <input 
-                                    type="number" 
-                                    value={editGoalsForm.fats} 
-                                    onChange={e => setEditGoalsForm({...editGoalsForm, fats: Number(e.target.value)})}
-                                    className="w-full p-2 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-center font-bold"
-                                 />
+                            <div className="w-full h-2 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                                <div 
+                                    className={`h-full rounded-full transition-all duration-500 ${remainingCalories < 0 ? 'bg-red-500' : 'bg-green-500'}`}
+                                    style={{ width: `${Math.min((currentStat.caloriesIn / (goals.calories + currentStat.caloriesBurned)) * 100, 100)}%` }}
+                                ></div>
                             </div>
-                         </div>
-                         <button 
-                            onClick={saveGoals}
-                            className="w-full py-3 bg-boss-primary text-white rounded-xl font-bold flex items-center justify-center space-x-2 shadow-lg shadow-boss-primary/20 dark:shadow-none"
-                         >
-                            <Save size={18} />
-                            <span>{t.saveGoals}</span>
-                         </button>
-                    </div>
-                ) : (
-                    /* Summary Display */
-                    <div className="relative z-10 animate-in fade-in">
-                        {/* Ring */}
-                        <div className="flex justify-center mb-6">
-                            <div className="relative w-40 h-40">
-                                <svg
-                                height={radius * 2}
-                                width={radius * 2}
-                                viewBox={`0 0 ${radius * 2} ${radius * 2}`}
-                                className="transform -rotate-90 w-full h-full"
+                            <div className="flex justify-between items-center mt-2">
+                                <span className="text-[10px] text-boss-muted uppercase font-bold">0</span>
+                                <button 
+                                    onClick={openGoalModal}
+                                    className="flex items-center gap-1 text-[10px] text-boss-muted uppercase font-bold hover:text-boss-primary transition-colors bg-white dark:bg-zinc-800 px-2 py-0.5 rounded-full border border-zinc-100 dark:border-zinc-700"
                                 >
-                                    <circle
-                                        stroke="currentColor"
-                                        strokeWidth={stroke}
-                                        fill="transparent"
-                                        r={normalizedRadius}
-                                        cx={radius}
-                                        cy={radius}
-                                        className="text-zinc-100 dark:text-white/10"
-                                    />
-                                    <circle
-                                        stroke="currentColor"
-                                        strokeWidth={stroke}
-                                        strokeDasharray={circumference + ' ' + circumference}
-                                        style={{ strokeDashoffset, transition: 'stroke-dashoffset 1s ease-in-out' }}
-                                        strokeLinecap="round"
-                                        fill="transparent"
-                                        r={normalizedRadius}
-                                        cx={radius}
-                                        cy={radius}
-                                        className="text-boss-primary"
-                                    />
-                                </svg>
-                                <div className="absolute inset-0 flex flex-col items-center justify-center text-boss-dark dark:text-white select-none pointer-events-none">
-                                    <span className="text-3xl font-bold tracking-tighter leading-none">{remainingCals}</span>
-                                    <span className="text-[10px] uppercase text-boss-muted font-bold tracking-wider mt-1">{t.remaining}</span>
-                                </div>
+                                    <Settings size={10} />
+                                    Goal: {goals.calories + currentStat.caloriesBurned}
+                                </button>
                             </div>
                         </div>
 
-                        {/* Macro Bars */}
-                        <div className="grid grid-cols-3 gap-4">
-                            <div className="flex flex-col space-y-1">
-                                <div className="flex justify-between items-end">
-                                    <span className="text-xs font-bold text-boss-muted truncate">{t.protein}</span>
-                                    <span className="text-[10px] text-boss-muted whitespace-nowrap">{Math.round(totalMacros.protein)} / {activeGoals.protein}g</span>
+                        {/* Macros Progress */}
+                        <div className="grid grid-cols-3 gap-3 relative z-10">
+                            {/* Protein (Leaf/Plant Based) */}
+                            <div className="bg-green-50 dark:bg-green-900/20 p-2 rounded-xl">
+                                <div className="flex items-center gap-1 mb-1">
+                                    <Leaf size={12} className="text-green-600 dark:text-green-400" />
+                                    <span className="text-[10px] font-bold text-green-700 dark:text-green-300 uppercase">{t.protein}</span>
                                 </div>
-                                <div className="w-full bg-zinc-100 dark:bg-white/10 rounded-full h-2 overflow-hidden">
-                                    <div className="bg-blue-400 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min((totalMacros.protein / activeGoals.protein) * 100, 100)}%` }}></div>
-                                </div>
-                            </div>
-                             <div className="flex flex-col space-y-1">
-                                <div className="flex justify-between items-end">
-                                    <span className="text-xs font-bold text-boss-muted truncate">{t.carbs}</span>
-                                    <span className="text-[10px] text-boss-muted whitespace-nowrap">{Math.round(totalMacros.carbs)} / {activeGoals.carbs}g</span>
-                                </div>
-                                <div className="w-full bg-zinc-100 dark:bg-white/10 rounded-full h-2 overflow-hidden">
-                                    <div className="bg-green-400 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min((totalMacros.carbs / activeGoals.carbs) * 100, 100)}%` }}></div>
+                                <div className="text-sm font-bold text-boss-dark dark:text-white mb-1">{currentStat.protein || 0}<span className="text-[10px] font-normal text-boss-muted">/{goals.protein}g</span></div>
+                                <div className="w-full h-1.5 bg-green-200 dark:bg-green-800/50 rounded-full overflow-hidden">
+                                    <div className="h-full bg-green-500 rounded-full" style={{ width: `${Math.min(((currentStat.protein || 0) / goals.protein) * 100, 100)}%` }}></div>
                                 </div>
                             </div>
-                             <div className="flex flex-col space-y-1">
-                                <div className="flex justify-between items-end">
-                                    <span className="text-xs font-bold text-boss-muted truncate">{t.fats}</span>
-                                    <span className="text-[10px] text-boss-muted whitespace-nowrap">{Math.round(totalMacros.fats)} / {activeGoals.fats}g</span>
+                            {/* Carbs */}
+                            <div className="bg-yellow-50 dark:bg-yellow-900/20 p-2 rounded-xl">
+                                <div className="flex items-center gap-1 mb-1">
+                                    <Wheat size={12} className="text-yellow-600" />
+                                    <span className="text-[10px] font-bold text-yellow-700 dark:text-yellow-300 uppercase">{t.carbs}</span>
                                 </div>
-                                <div className="w-full bg-zinc-100 dark:bg-white/10 rounded-full h-2 overflow-hidden">
-                                    <div className="bg-yellow-400 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min((totalMacros.fats / activeGoals.fats) * 100, 100)}%` }}></div>
+                                <div className="text-sm font-bold text-boss-dark dark:text-white mb-1">{currentStat.carbs || 0}<span className="text-[10px] font-normal text-boss-muted">/{goals.carbs}g</span></div>
+                                <div className="w-full h-1.5 bg-yellow-200 dark:bg-yellow-800/50 rounded-full overflow-hidden">
+                                    <div className="h-full bg-yellow-500 rounded-full" style={{ width: `${Math.min(((currentStat.carbs || 0) / goals.carbs) * 100, 100)}%` }}></div>
+                                </div>
+                            </div>
+                            {/* Fat */}
+                            <div className="bg-red-50 dark:bg-red-900/20 p-2 rounded-xl">
+                                <div className="flex items-center gap-1 mb-1">
+                                    <Cookie size={12} className="text-red-500" />
+                                    <span className="text-[10px] font-bold text-red-700 dark:text-red-300 uppercase">{t.fat}</span>
+                                </div>
+                                <div className="text-sm font-bold text-boss-dark dark:text-white mb-1">{currentStat.fats || 0}<span className="text-[10px] font-normal text-boss-muted">/{goals.fats}g</span></div>
+                                <div className="w-full h-1.5 bg-red-200 dark:bg-red-800/50 rounded-full overflow-hidden">
+                                    <div className="h-full bg-red-500 rounded-full" style={{ width: `${Math.min(((currentStat.fats || 0) / goals.fats) * 100, 100)}%` }}></div>
                                 </div>
                             </div>
                         </div>
-                    </div>
+                    </>
+                ) : (
+                    // --- WEEK/MONTH VIEW: Read-Only Charts ---
+                    aggregateData && (
+                        <div className="relative z-10 animate-in fade-in">
+                            
+                            {/* Toggle Avg/Total */}
+                            <div className="flex justify-center mb-4">
+                                <div className="flex bg-zinc-100 dark:bg-zinc-800/50 p-1 rounded-lg">
+                                    <button 
+                                        onClick={() => setStatsViewMode('avg')}
+                                        className={`px-3 py-1 text-[10px] font-bold uppercase rounded-md transition-all ${statsViewMode === 'avg' ? 'bg-white dark:bg-zinc-700 shadow text-boss-primary' : 'text-boss-muted'}`}
+                                    >
+                                        {t.average}
+                                    </button>
+                                    <button 
+                                        onClick={() => setStatsViewMode('total')}
+                                        className={`px-3 py-1 text-[10px] font-bold uppercase rounded-md transition-all ${statsViewMode === 'total' ? 'bg-white dark:bg-zinc-700 shadow text-boss-primary' : 'text-boss-muted'}`}
+                                    >
+                                        {t.total}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-8 mb-6">
+                                <div className="flex flex-col items-center">
+                                    <span className="text-3xl font-black text-boss-dark dark:text-white">
+                                        {statsViewMode === 'avg' ? aggregateData.avgs.caloriesIn : aggregateData.totals.caloriesIn}
+                                    </span>
+                                    <span className="text-xs font-bold text-boss-muted uppercase tracking-wider">
+                                        {statsViewMode === 'avg' ? `Avg ${t.kcalIn}` : `Total ${t.kcalIn}`}
+                                    </span>
+                                </div>
+                                <div className="flex flex-col items-center border-l border-zinc-100 dark:border-zinc-800">
+                                    <span className="text-3xl font-black text-orange-500">
+                                        {statsViewMode === 'avg' ? aggregateData.avgs.caloriesBurned : aggregateData.totals.caloriesBurned}
+                                    </span>
+                                    <span className="text-xs font-bold text-boss-muted uppercase tracking-wider">
+                                        {statsViewMode === 'avg' ? `Avg ${t.kcalOut}` : `Total ${t.kcalOut}`}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Chart */}
+                            <div className="h-40 w-full mb-6">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <BarChart data={aggregateData.data}>
+                                        <XAxis 
+                                            dataKey="dayLabel" 
+                                            axisLine={false} 
+                                            tickLine={false} 
+                                            tick={{fontSize: 10, fill: '#64748B'}} 
+                                            interval={viewMode === 'month' ? 3 : 0}
+                                        />
+                                        <ReferenceLine y={goals.calories} stroke="#2563EB" strokeDasharray="3 3" />
+                                        <Tooltip 
+                                            cursor={{fill: 'transparent'}}
+                                            contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                                            labelStyle={{ color: '#64748B', fontWeight: 'bold' }}
+                                        />
+                                        <Bar dataKey="caloriesIn" radius={[4, 4, 0, 0]}>
+                                            {aggregateData.data.map((entry, index) => (
+                                                <Cell 
+                                                    key={`cell-${index}`} 
+                                                    fill={entry.caloriesIn > goals.calories ? '#EF4444' : (entry.caloriesIn === 0 ? '#F1F5F9' : '#22C55E')} 
+                                                />
+                                            ))}
+                                        </Bar>
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            </div>
+
+                            {/* Macro Averages/Totals */}
+                            <div className="grid grid-cols-3 gap-2">
+                                <div className="bg-green-50 dark:bg-green-900/20 p-2 rounded-xl flex flex-col items-center">
+                                    <Leaf size={12} className="text-green-600 mb-1" />
+                                    <span className="text-xs font-bold text-boss-dark dark:text-white">
+                                        {statsViewMode === 'avg' ? aggregateData.avgs.protein : aggregateData.totals.protein}g
+                                    </span>
+                                    <span className="text-[10px] text-green-600/70 dark:text-green-400 uppercase">
+                                        {statsViewMode === 'avg' ? 'Avg' : 'Total'} P
+                                    </span>
+                                </div>
+                                <div className="bg-yellow-50 dark:bg-yellow-900/20 p-2 rounded-xl flex flex-col items-center">
+                                    <Wheat size={12} className="text-yellow-600 mb-1" />
+                                    <span className="text-xs font-bold text-boss-dark dark:text-white">
+                                        {statsViewMode === 'avg' ? aggregateData.avgs.carbs : aggregateData.totals.carbs}g
+                                    </span>
+                                    <span className="text-[10px] text-yellow-600/70 dark:text-yellow-400 uppercase">
+                                        {statsViewMode === 'avg' ? 'Avg' : 'Total'} C
+                                    </span>
+                                </div>
+                                <div className="bg-red-50 dark:bg-red-900/20 p-2 rounded-xl flex flex-col items-center">
+                                    <Cookie size={12} className="text-red-500 mb-1" />
+                                    <span className="text-xs font-bold text-boss-dark dark:text-white">
+                                        {statsViewMode === 'avg' ? aggregateData.avgs.fats : aggregateData.totals.fats}g
+                                    </span>
+                                    <span className="text-[10px] text-red-500/70 dark:text-red-400 uppercase">
+                                        {statsViewMode === 'avg' ? 'Avg' : 'Total'} F
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    )
                 )}
-           </div>
+            </div>
 
-           {/* Categories List */}
-           <div className="space-y-4">
-             {sections.map(section => {
-               const catMeals = getCategoryMeals(section.id);
-               const catCals = getCategoryCalories(section.id);
-               const Icon = section.icon;
-               
-               return (
-                 <div 
-                   key={section.id} 
-                   onClick={() => setActiveSection(section.id)}
-                   className="bg-white dark:bg-boss-darkcard p-5 rounded-2xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800 flex justify-between items-center cursor-pointer hover:bg-boss-secondary/10 dark:hover:bg-zinc-800/50 transition-all group"
-                 >
-                    <div className="flex items-center gap-4">
-                       <div className={`w-12 h-12 rounded-full flex items-center justify-center bg-zinc-50 dark:bg-zinc-800 ${section.color}`}>
-                          <Icon size={24} />
-                       </div>
-                       <div>
-                          <h3 className="font-bold text-lg text-boss-dark dark:text-white">{section.label}</h3>
-                          <p className="text-xs text-boss-muted">{catCals} kcal • {catMeals.length} items</p>
-                       </div>
+            {/* --- MEAL PLAN SECTION --- */}
+            {viewMode !== 'month' && (
+                <div className="bg-white dark:bg-boss-darkcard p-6 rounded-3xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800 mb-6">
+                    <div className="flex items-center gap-2 mb-6">
+                        <div className="bg-lime-100 dark:bg-lime-900/30 p-2 rounded-full text-lime-600 dark:text-lime-400">
+                           <Utensils size={20} />
+                        </div>
+                        <h3 className="font-bold text-lg text-boss-dark dark:text-white">{t.mealPrep}</h3>
                     </div>
-                    <div className="flex items-center">
-                       <button className="w-8 h-8 rounded-full bg-boss-primary text-white flex items-center justify-center shadow-md shadow-boss-primary/20 dark:shadow-none group-hover:scale-110 transition-transform">
-                          <Plus size={18} />
-                       </button>
-                    </div>
-                 </div>
-               );
-             })}
 
-             {/* Water Tracker */}
-             {viewMode === 'day' && (
-                <div className="bg-white dark:bg-boss-darkcard p-5 rounded-2xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800 flex flex-col gap-3 animate-in slide-in-from-bottom-4 duration-300">
-                    <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 rounded-full flex items-center justify-center bg-cyan-50 dark:bg-cyan-900/20 text-cyan-500">
-                            <GlassWater size={24} />
+                    <div className="space-y-4">
+                        {weekDays.map(day => {
+                            const dateStr = format(day, 'yyyy-MM-dd');
+                            const isCurrentDay = isSameDay(day, currentDate);
+                            const dayStats = getStatsForDay(day);
+                            
+                            // In Day view, only show the current selected day.
+                            if (viewMode === 'day' && !isCurrentDay) return null;
+
+                            // In Week view, handle expansion logic.
+                            const isExpanded = viewMode === 'day' || expandedDays[dateStr];
+                            const prep = getPrepForDay(day);
+                            
+                            return (
+                                <div key={dateStr} className={`rounded-2xl transition-all ${viewMode === 'week' ? 'bg-zinc-50 dark:bg-zinc-900/30 border border-zinc-100 dark:border-zinc-800' : ''}`}>
+                                    
+                                    {/* Week View Header (Combined Info) */}
+                                    {viewMode === 'week' && (
+                                         <button 
+                                            onClick={() => toggleDayExpansion(dateStr)}
+                                            className={`w-full p-4 rounded-2xl transition-colors ${isExpanded ? 'bg-white dark:bg-zinc-800 shadow-sm mb-2' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/50'}`}
+                                         >
+                                            <div className="flex justify-between items-center mb-2">
+                                                <h4 className={`text-sm font-bold flex items-center gap-2 ${isCurrentDay ? 'text-boss-primary' : 'text-boss-dark dark:text-white'}`}>
+                                                    {format(day, 'EEEE', { locale })} 
+                                                    <span className="font-normal text-boss-muted">{format(day, 'd. MMM')}</span>
+                                                    {isCurrentDay && <span className="text-[10px] bg-boss-primary/10 text-boss-primary px-1.5 py-0.5 rounded">Today</span>}
+                                                </h4>
+                                                <div className="text-zinc-400">
+                                                    {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                                                </div>
+                                            </div>
+                                            
+                                            {/* Condensed Stats Summary in Header */}
+                                            <div className="flex items-center gap-3 text-xs text-boss-muted">
+                                                <span className="flex items-center gap-1 font-medium text-boss-dark dark:text-zinc-300">
+                                                    <Flame size={12} className="text-orange-500" /> {dayStats.caloriesIn} kcal
+                                                </span>
+                                                <span className="w-px h-3 bg-zinc-300 dark:bg-zinc-700"></span>
+                                                <span>P: {dayStats.protein || 0}</span>
+                                                <span>C: {dayStats.carbs || 0}</span>
+                                                <span>F: {dayStats.fats || 0}</span>
+                                            </div>
+                                         </button>
+                                    )}
+
+                                    {/* Content Area */}
+                                    {(viewMode === 'day' || isExpanded) && (
+                                        <div className={`space-y-3 ${viewMode === 'week' ? 'px-4 pb-4' : ''} animate-in slide-in-from-top-2 duration-200`}>
+                                            {/* Breakfast */}
+                                            <div className="flex gap-3 items-start">
+                                                <div className="mt-2.5 w-2 h-2 rounded-full bg-orange-400 shadow-sm flex-shrink-0"></div>
+                                                <div className="flex-1">
+                                                    <label className="text-[10px] font-bold text-boss-muted uppercase mb-1 block">{t.breakfast}</label>
+                                                    <AutoTextarea
+                                                        value={prep.breakfast || ''}
+                                                        onChange={(e) => handleUpdatePrep(day, 'breakfast', e.target.value)}
+                                                        placeholder={t.prepPlaceholder}
+                                                        className="w-full bg-orange-50/50 dark:bg-zinc-800/50 rounded-lg p-2.5 text-sm text-boss-dark dark:text-zinc-200 border border-transparent focus:border-orange-300 focus:bg-white dark:focus:bg-zinc-800 focus:ring-0 resize-none transition-all placeholder-zinc-300 dark:placeholder-zinc-600 min-h-[42px]"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Lunch */}
+                                            <div className="flex gap-3 items-start">
+                                                <div className="mt-2.5 w-2 h-2 rounded-full bg-green-500 shadow-sm flex-shrink-0"></div>
+                                                <div className="flex-1">
+                                                    <label className="text-[10px] font-bold text-boss-muted uppercase mb-1 block">{t.lunch}</label>
+                                                    <AutoTextarea
+                                                        value={prep.lunch || ''}
+                                                        onChange={(e) => handleUpdatePrep(day, 'lunch', e.target.value)}
+                                                        placeholder={t.prepPlaceholder}
+                                                        className="w-full bg-green-50/50 dark:bg-zinc-800/50 rounded-lg p-2.5 text-sm text-boss-dark dark:text-zinc-200 border border-transparent focus:border-green-300 focus:bg-white dark:focus:bg-zinc-800 focus:ring-0 resize-none transition-all placeholder-zinc-300 dark:placeholder-zinc-600 min-h-[42px]"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Dinner */}
+                                            <div className="flex gap-3 items-start">
+                                                <div className="mt-2.5 w-2 h-2 rounded-full bg-indigo-500 shadow-sm flex-shrink-0"></div>
+                                                <div className="flex-1">
+                                                    <label className="text-[10px] font-bold text-boss-muted uppercase mb-1 block">{t.dinner}</label>
+                                                    <AutoTextarea
+                                                        value={prep.dinner || ''}
+                                                        onChange={(e) => handleUpdatePrep(day, 'dinner', e.target.value)}
+                                                        placeholder={t.prepPlaceholder}
+                                                        className="w-full bg-indigo-50/50 dark:bg-zinc-800/50 rounded-lg p-2.5 text-sm text-boss-dark dark:text-zinc-200 border border-transparent focus:border-indigo-300 focus:bg-white dark:focus:bg-zinc-800 focus:ring-0 resize-none transition-all placeholder-zinc-300 dark:placeholder-zinc-600 min-h-[42px]"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Snack */}
+                                            <div className="flex gap-3 items-start">
+                                                <div className="mt-2.5 w-2 h-2 rounded-full bg-pink-400 shadow-sm flex-shrink-0"></div>
+                                                <div className="flex-1">
+                                                    <label className="text-[10px] font-bold text-boss-muted uppercase mb-1 block">{t.snack}</label>
+                                                    <AutoTextarea
+                                                        value={prep.snack || ''}
+                                                        onChange={(e) => handleUpdatePrep(day, 'snack', e.target.value)}
+                                                        placeholder={t.prepPlaceholder}
+                                                        className="w-full bg-pink-50/50 dark:bg-zinc-800/50 rounded-lg p-2.5 text-sm text-boss-dark dark:text-zinc-200 border border-transparent focus:border-pink-300 focus:bg-white dark:focus:bg-zinc-800 focus:ring-0 resize-none transition-all placeholder-zinc-300 dark:placeholder-zinc-600 min-h-[42px]"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
+            {/* --- HYDRATION SECTION (Moved Below Meal Plan) --- */}
+            {viewMode === 'day' && (
+                <div className="bg-white dark:bg-boss-darkcard p-5 rounded-3xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800 mb-6 animate-in slide-in-from-bottom-2 duration-300">
+                     <div className="flex items-center gap-3 mb-4">
+                        <div className="w-10 h-10 rounded-full flex items-center justify-center bg-cyan-50 dark:bg-cyan-900/20 text-cyan-500">
+                            <GlassWater size={20} />
                         </div>
                         <div>
-                            <h3 className="font-bold text-lg text-boss-dark dark:text-white">{t.hydration}</h3>
-                            <p className="text-xs text-boss-muted">{currentWaterMeals.length} {t.glasses} (approx. {currentWaterMeals.length * 0.25}L)</p>
+                            <h3 className="font-bold text-base text-boss-dark dark:text-white">{t.hydration}</h3>
+                            <p className="text-xs text-boss-muted">{currentWaterMeals.length} {t.glasses}</p>
                         </div>
                     </div>
-                    
-                    <div className="flex flex-wrap gap-3 mt-1 pl-1">
+                    <div className="flex flex-wrap gap-2">
                         {currentWaterMeals.map(meal => (
                             <button 
                                 key={meal.id} 
                                 onClick={(e) => removeWater(e, meal.id)}
-                                className="p-3 rounded-xl bg-cyan-50 dark:bg-cyan-900/20 text-cyan-500 hover:bg-red-50 hover:text-red-500 transition-colors animate-in zoom-in duration-200"
+                                className="p-2.5 rounded-xl bg-cyan-50 dark:bg-cyan-900/20 text-cyan-500 hover:bg-red-50 hover:text-red-500 transition-colors animate-in zoom-in duration-200"
                             >
-                                <GlassWater size={28} className="fill-current" />
+                                <GlassWater size={20} className="fill-current" />
                             </button>
                         ))}
-                        
-                        {/* Add Button (Empty Glass) */}
                         <button 
                             onClick={addWater}
-                            className="p-3 rounded-xl border-2 border-dashed border-zinc-200 dark:border-zinc-700 text-zinc-300 hover:border-cyan-300 hover:text-cyan-400 transition-all"
+                            className="p-2.5 rounded-xl border-2 border-dashed border-zinc-200 dark:border-zinc-700 text-zinc-300 hover:border-cyan-300 hover:text-cyan-400 transition-all"
                         >
-                            <GlassWater size={28} />
+                            <Plus size={20} />
                         </button>
                     </div>
                 </div>
-             )}
-             
-             {/* Shopping List Entry Card */}
-             <div 
+            )}
+
+            {/* --- SHOPPING LIST ENTRY --- */}
+            <div 
                  onClick={() => setShowShoppingList(true)}
-                 className="bg-purple-50 dark:bg-purple-900/10 p-5 rounded-2xl shadow-sm border border-purple-100 dark:border-purple-900/30 flex justify-between items-center cursor-pointer hover:bg-purple-100 dark:hover:bg-purple-900/20 transition-all group animate-in slide-in-from-bottom-6 duration-300"
-             >
+                 className="bg-indigo-50 dark:bg-indigo-900/10 p-5 rounded-3xl shadow-sm border border-indigo-100 dark:border-indigo-900/30 flex justify-between items-center cursor-pointer hover:bg-indigo-100 dark:hover:bg-indigo-900/20 transition-all group"
+            >
                  <div className="flex items-center gap-4">
-                     <div className="w-12 h-12 rounded-full flex items-center justify-center bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400">
+                     <div className="w-12 h-12 rounded-full flex items-center justify-center bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400">
                          <ShoppingCart size={24} />
                      </div>
                      <div>
                          <h3 className="font-bold text-lg text-boss-dark dark:text-white">{t.shoppingList}</h3>
-                         <p className="text-xs text-boss-muted">{shoppingList.filter(i => !i.completed).length} {t.items}</p>
+                         <p className="text-xs text-boss-muted">{shoppingList.filter(i => !i.completed).length} items</p>
                      </div>
                  </div>
                  <div className="flex items-center">
-                     <ChevronRight size={20} className="text-purple-300 dark:text-purple-700 group-hover:translate-x-1 transition-transform" />
+                     <ChevronRight size={20} className="text-indigo-300 dark:text-indigo-700 group-hover:translate-x-1 transition-transform" />
                  </div>
-             </div>
+            </div>
 
-           </div>
-        </div>
+        </>
       )}
 
-      {/* --- MEAL DETAIL MODE --- */}
-      {activeSection && (
-        <div className="animate-in slide-in-from-right duration-300 bg-white dark:bg-boss-darkbg">
-            
-            {/* Top Visual Area */}
-            <div className="flex flex-col items-center pt-4 pb-8 bg-gradient-to-b from-boss-light/50 to-white dark:from-zinc-900 dark:to-boss-darkbg">
-                 {(() => {
-                     const sec = sections.find(s => s.id === activeSection);
-                     const Icon = sec?.icon || Apple;
-                     // Display a nice large icon/illustration for the section
-                     return (
-                         <div className="relative mb-4">
-                             <div className={`w-32 h-32 rounded-full flex items-center justify-center ${sec?.bgColor || 'bg-gray-100'} dark:bg-zinc-800/50 shadow-inner`}>
-                                <Icon size={64} className={`${sec?.color} opacity-80`} />
-                             </div>
-                             <button 
-                                onClick={() => {
-                                    setEditingMealId(null);
-                                    setManualForm({ name: '', calories: '', protein: '', carbs: '', fats: '' });
-                                    setEntryMode('ai');
-                                    setIsAddingFood(true);
-                                }}
-                                className="absolute bottom-0 right-0 bg-boss-primary text-white p-2 rounded-full shadow-lg hover:scale-110 transition-transform"
-                             >
-                                <Camera size={18} />
-                             </button>
-                         </div>
-                     );
-                 })()}
-
-                 {/* Macro Summary Row */}
-                 {(() => {
-                     const catMacros = getCategoryMacros(activeSection);
-                     return (
-                        <div className="flex justify-center w-full max-w-xs gap-6 text-center">
-                            <div>
-                                <span className="block text-xl font-black text-boss-dark dark:text-white">{Math.round(catMacros.calories)}</span>
-                                <span className="text-[10px] uppercase font-bold text-boss-muted">{t.cals}</span>
-                            </div>
-                            <div>
-                                <span className="block text-xl font-black text-boss-dark dark:text-white">{Math.round(catMacros.carbs)} <span className="text-xs font-normal text-boss-muted">g</span></span>
-                                <span className="text-[10px] uppercase font-bold text-boss-muted">{t.carbs}</span>
-                            </div>
-                            <div>
-                                <span className="block text-xl font-black text-boss-dark dark:text-white">{Math.round(catMacros.protein)} <span className="text-xs font-normal text-boss-muted">g</span></span>
-                                <span className="text-[10px] uppercase font-bold text-boss-muted">{t.protein}</span>
-                            </div>
-                             <div>
-                                <span className="block text-xl font-black text-boss-dark dark:text-white">{Math.round(catMacros.fats)} <span className="text-xs font-normal text-boss-muted">g</span></span>
-                                <span className="text-[10px] uppercase font-bold text-boss-muted">{t.fats}</span>
-                            </div>
-                        </div>
-                     );
-                 })()}
-            </div>
-
-            {/* Meal Items List */}
-            <div className="px-4 mb-8">
-                {getCategoryMeals(activeSection).length === 0 ? (
-                    <div className="text-center py-10 text-boss-muted border-t border-boss-secondary/20 dark:border-zinc-800">
-                        <p>{t.emptySection}</p>
-                    </div>
-                ) : (
-                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800 border-t border-zinc-100 dark:border-zinc-800">
-                        {getCategoryMeals(activeSection).map(meal => (
-                            <div 
-                                key={meal.id} 
-                                className="py-4 flex justify-between items-center group cursor-pointer"
-                                onClick={() => startEditing(meal)}
-                            >
-                                <div className="flex-1 pr-4">
-                                    <div className="flex justify-between">
-                                        <h4 className="font-semibold text-boss-dark dark:text-white text-base mb-0.5">{meal.name}</h4>
-                                        {/* If not in day mode, show date */}
-                                        {viewMode !== 'day' && (
-                                            <span className="text-[10px] text-boss-muted bg-boss-secondary/10 dark:bg-zinc-800 px-1.5 py-0.5 rounded">{format(new Date(meal.date), 'd. MMM')}</span>
-                                        )}
-                                    </div>
-                                    <p className="text-xs text-boss-muted line-clamp-1">
-                                        {meal.imageUrl ? 'Photo Logged • ' : ''} 
-                                        {meal.protein}g Protein • {meal.carbs}g Carbs
-                                    </p>
-                                </div>
-                                <div className="flex items-center gap-3">
-                                    <span className="font-medium text-boss-muted text-sm">{meal.calories} kcal</span>
-                                    <ChevronRight size={16} className="text-zinc-300" />
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </div>
-
-            {/* Action Button Only */}
-            <div className="px-4 pb-24">
-                <button 
-                    onClick={() => {
-                        setEditingMealId(null);
-                        setManualForm({ name: '', calories: '', protein: '', carbs: '', fats: '' });
-                        setEntryMode('ai');
-                        setIsAddingFood(true);
-                    }}
-                    className="w-full mt-6 py-4 bg-boss-primary text-white rounded-2xl font-bold text-lg shadow-lg shadow-boss-primary/20 dark:shadow-none hover:scale-[1.02] transition-transform flex items-center justify-center"
-                >
-                    {t.addMore}
-                </button>
-            </div>
-
-               {/* Add/Edit Modal Overlay */}
-               {isAddingFood && (
-                   <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-                       <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 slide-in-from-bottom-10 duration-300 flex flex-col">
-                            <div className="flex justify-between items-center mb-6">
-                                <h4 className="font-bold text-lg dark:text-white">{editingMealId ? t.updateLog : t.addLog}</h4>
-                                <button onClick={() => setIsAddingFood(false)} className="p-1 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800">
-                                    <X size={24} className="text-zinc-400" />
-                                </button>
-                            </div>
-
-                            {/* Mode Switcher */}
-                            {!editingMealId && (
-                                <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1.5 rounded-xl mb-6">
-                                    <button 
-                                        onClick={() => setEntryMode('ai')} 
-                                        className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2 ${entryMode === 'ai' ? 'bg-white dark:bg-zinc-700 shadow-sm text-boss-primary' : 'text-boss-muted'}`}
-                                    >
-                                        <Sparkles size={16} />
-                                        {t.aiTab}
-                                    </button>
-                                    <button 
-                                        onClick={() => setEntryMode('manual')} 
-                                        className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2 ${entryMode === 'manual' ? 'bg-white dark:bg-zinc-700 shadow-sm text-boss-primary' : 'text-boss-muted'}`}
-                                    >
-                                        <Keyboard size={16} />
-                                        {t.manualTab}
-                                    </button>
-                                </div>
-                            )}
-
-                            {entryMode === 'ai' && !editingMealId ? (
-                                <div className="space-y-4">
-                                    {/* Error Message */}
-                                    {aiError && (
-                                        <div className="bg-red-50 dark:bg-red-900/20 text-red-500 p-3 rounded-xl text-xs font-bold flex items-center gap-2 animate-in shake">
-                                            <AlertCircle size={16} />
-                                            {aiError}
-                                        </div>
-                                    )}
-
-                                    <div className="relative">
-                                        <textarea
-                                            value={description}
-                                            onChange={(e) => setDescription(e.target.value)}
-                                            placeholder={t.logPlaceholder}
-                                            className="w-full p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800 dark:text-white border-none focus:ring-2 focus:ring-boss-primary resize-none h-32 text-base"
-                                        />
-                                        <label className="absolute bottom-3 right-3 p-2 bg-white dark:bg-zinc-700 rounded-xl cursor-pointer shadow-sm hover:bg-zinc-50 transition-colors">
-                                            <Camera className="w-5 h-5 text-boss-primary" />
-                                            <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
-                                        </label>
-                                    </div>
-
-                                    {imageBase64 && (
-                                        <div className="relative w-full h-40 rounded-2xl overflow-hidden border-2 border-boss-primary">
-                                            <img src={imageBase64} alt="Preview" className="w-full h-full object-cover" />
-                                            <button onClick={() => setImageBase64(null)} className="absolute top-2 right-2 bg-black/50 text-white p-1.5 rounded-full"><X size={14}/></button>
-                                        </div>
-                                    )}
-                                    
-                                    <button 
-                                        onClick={handleAnalyze}
-                                        disabled={loading || (!description && !imageBase64)}
-                                        className="w-full py-4 bg-boss-primary text-white rounded-2xl font-bold flex items-center justify-center gap-2 text-base shadow-lg shadow-boss-primary/20 dark:shadow-none disabled:opacity-70 disabled:cursor-not-allowed"
-                                    >
-                                        {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Bot className="w-5 h-5" />}
-                                        {loading ? t.analyzing : t.analyze}
-                                    </button>
-                                </div>
-                            ) : (
-                                <div className="space-y-4">
-                                    <div>
-                                        <label className="block text-xs font-bold text-boss-muted uppercase mb-1">Food Name</label>
-                                        <input 
-                                            type="text"
-                                            placeholder={t.manualName}
-                                            value={manualForm.name}
-                                            onChange={(e) => setManualForm({...manualForm, name: e.target.value})}
-                                            className="w-full p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800 dark:text-white border-none text-base font-medium focus:ring-2 focus:ring-boss-primary"
-                                        />
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-4">
-                                        {['calories', 'protein', 'carbs', 'fats'].map(field => (
-                                            <div key={field}>
-                                                <label className="text-[10px] font-bold text-boss-muted uppercase block mb-1">{field}</label>
-                                                <div className="relative">
-                                                    <input 
-                                                        type="number"
-                                                        placeholder="0"
-                                                        value={manualForm[field as keyof typeof manualForm]}
-                                                        onChange={(e) => setManualForm({...manualForm, [field]: e.target.value})}
-                                                        className="w-full p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800 dark:text-white text-center font-bold text-lg focus:ring-2 focus:ring-boss-primary"
-                                                    />
-                                                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-boss-muted font-bold">{field === 'calories' ? 'kcal' : 'g'}</span>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                    
-                                    <div className="flex gap-3 pt-2">
-                                        {editingMealId && (
-                                             <button 
-                                                onClick={(e) => { handleDeleteMeal(editingMealId, e); setIsAddingFood(false); }}
-                                                className="flex-none px-5 py-3 bg-red-50 dark:bg-red-900/20 text-red-500 rounded-2xl font-bold flex items-center justify-center"
-                                            >
-                                                <Trash2 size={20} />
-                                            </button>
-                                        )}
-                                        <button 
-                                            onClick={handleManualSubmit}
-                                            disabled={!manualForm.name}
-                                            className="flex-1 py-4 bg-boss-primary text-white rounded-2xl font-bold flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-50 text-base shadow-lg shadow-boss-primary/20 dark:shadow-none"
-                                        >
-                                            <CheckCircle className="w-5 h-5" />
-                                            <span>{editingMealId ? t.updateLog : t.addLog}</span>
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-                       </div>
-                   </div>
-               )}
-           </div>
-      )}
-
-      {/* --- SHOPPING LIST MODE --- */}
+      {/* --- SHOPPING LIST VIEW --- */}
       {showShoppingList && (
-          <div className="animate-in slide-in-from-right duration-300 space-y-6 min-h-[60vh]">
-              
-              {/* Input Area */}
+          <div className="animate-in slide-in-from-right duration-300 space-y-6">
               <div className="flex items-center space-x-2">
                   <input 
                       type="text" 
@@ -1019,18 +893,17 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
                       onChange={(e) => setNewItemName(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleAddShoppingItem()}
                       placeholder={t.addItem + "..."}
-                      className="flex-1 p-4 rounded-2xl bg-white dark:bg-boss-darkcard border border-zinc-100 dark:border-zinc-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-purple-500 dark:text-white"
+                      className="flex-1 p-4 rounded-2xl bg-white dark:bg-boss-darkcard border border-zinc-100 dark:border-zinc-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-boss-primary dark:text-white"
                   />
                   <button 
                       onClick={handleAddShoppingItem}
                       disabled={!newItemName.trim()}
-                      className="p-4 bg-purple-500 text-white rounded-2xl shadow-lg shadow-purple-200 dark:shadow-none hover:scale-105 transition-transform disabled:opacity-50"
+                      className="p-4 bg-boss-primary text-white rounded-2xl shadow-lg shadow-boss-primary/20 dark:shadow-none hover:scale-105 transition-transform disabled:opacity-50"
                   >
                       <Plus size={24} />
                   </button>
               </div>
 
-              {/* List */}
               <div className="space-y-2">
                   {shoppingList.length === 0 ? (
                       <div className="text-center py-12 text-boss-muted flex flex-col items-center">
@@ -1039,44 +912,26 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
                       </div>
                   ) : (
                       <>
-                          {/* Pending Items */}
                           {shoppingList.filter(i => !i.completed).map(item => (
-                              <div 
-                                  key={item.id}
-                                  className="flex items-center justify-between p-4 bg-white dark:bg-boss-darkcard rounded-2xl shadow-sm border border-zinc-100 dark:border-zinc-800 group"
-                              >
+                              <div key={item.id} className="flex items-center justify-between p-4 bg-white dark:bg-boss-darkcard rounded-2xl shadow-sm border border-zinc-100 dark:border-zinc-800">
                                   <div className="flex items-center space-x-3 flex-1 cursor-pointer" onClick={() => toggleShoppingItem(item.id)}>
-                                      <div className="w-6 h-6 rounded-full border-2 border-zinc-300 dark:border-zinc-600 group-hover:border-purple-500 transition-colors"></div>
+                                      <div className="w-6 h-6 rounded-full border-2 border-zinc-300 dark:border-zinc-600"></div>
                                       <span className="font-medium text-boss-dark dark:text-white">{item.name}</span>
                                   </div>
-                                  <button onClick={() => deleteShoppingItem(item.id)} className="p-2 text-zinc-300 hover:text-red-500 transition-colors">
-                                      <Trash2 size={18} />
-                                  </button>
+                                  <button onClick={() => deleteShoppingItem(item.id)} className="text-zinc-300 hover:text-red-500"><Trash2 size={18} /></button>
                               </div>
                           ))}
-
-                          {/* Completed Items */}
-                          {shoppingList.filter(i => i.completed).length > 0 && (
-                              <div className="pt-4">
-                                  <div className="flex justify-between items-center mb-2 px-2">
-                                      <h4 className="text-xs font-bold text-boss-muted uppercase">Completed</h4>
-                                      <button onClick={clearCompletedShoppingItems} className="text-xs text-red-400 hover:text-red-600 font-medium">{t.clearChecked}</button>
-                                  </div>
-                                  <div className="space-y-2 opacity-60">
+                           {shoppingList.filter(i => i.completed).length > 0 && (
+                              <div className="pt-4 opacity-60">
+                                  <h4 className="text-xs font-bold text-boss-muted uppercase mb-2">Completed</h4>
+                                  <div className="space-y-2">
                                       {shoppingList.filter(i => i.completed).map(item => (
-                                          <div 
-                                              key={item.id}
-                                              className="flex items-center justify-between p-3 bg-zinc-50 dark:bg-zinc-900 rounded-xl border border-transparent"
-                                          >
+                                          <div key={item.id} className="flex items-center justify-between p-3 bg-zinc-50 dark:bg-zinc-900 rounded-xl">
                                               <div className="flex items-center space-x-3 flex-1 cursor-pointer" onClick={() => toggleShoppingItem(item.id)}>
-                                                  <div className="w-6 h-6 rounded-full bg-purple-500 flex items-center justify-center">
-                                                      <Check size={14} className="text-white" />
-                                                  </div>
+                                                  <div className="w-6 h-6 rounded-full bg-green-500 flex items-center justify-center"><Check size={14} className="text-white"/></div>
                                                   <span className="font-medium text-zinc-500 line-through">{item.name}</span>
                                               </div>
-                                              <button onClick={() => deleteShoppingItem(item.id)} className="p-2 text-zinc-300 hover:text-red-500 transition-colors">
-                                                  <Trash2 size={16} />
-                                              </button>
+                                              <button onClick={() => deleteShoppingItem(item.id)} className="text-zinc-300 hover:text-red-500"><Trash2 size={16} /></button>
                                           </div>
                                       ))}
                                   </div>
@@ -1085,6 +940,154 @@ const Nutrition: React.FC<NutritionProps> = ({ meals, onUpdateMeals, goals, onUp
                       </>
                   )}
               </div>
+          </div>
+      )}
+
+      {/* --- MODALS --- */}
+      
+      {/* Daily Stats Log Modal */}
+      {isEditingStats && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
+            <div className="bg-white dark:bg-boss-darkcard w-full max-w-sm rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 slide-in-from-bottom-4 overflow-y-auto max-h-[90vh]">
+                 <div className="flex justify-between items-center mb-6">
+                     <h3 className="font-bold text-xl text-boss-dark dark:text-white">{t.updateStats}</h3>
+                     <button onClick={() => setIsEditingStats(false)}><X className="text-zinc-400" /></button>
+                 </div>
+                 
+                 <div className="space-y-4">
+                     <div className="grid grid-cols-2 gap-4">
+                        <div>
+                             <label className="text-xs font-bold text-boss-muted uppercase">{t.kcalIn}</label>
+                             <input 
+                                type="number" 
+                                value={statsForm.caloriesIn}
+                                onChange={e => setStatsForm({...statsForm, caloriesIn: e.target.value})}
+                                className="w-full p-3 bg-zinc-50 dark:bg-zinc-900 rounded-xl text-xl font-bold text-boss-dark dark:text-white mt-1"
+                                placeholder="0"
+                                autoFocus
+                             />
+                        </div>
+                        <div>
+                             <label className="text-xs font-bold text-boss-muted uppercase">{t.kcalOut}</label>
+                             <input 
+                                type="number" 
+                                value={statsForm.caloriesBurned}
+                                onChange={e => setStatsForm({...statsForm, caloriesBurned: e.target.value})}
+                                className="w-full p-3 bg-zinc-50 dark:bg-zinc-900 rounded-xl text-xl font-bold text-orange-500 mt-1"
+                                placeholder="0"
+                             />
+                        </div>
+                     </div>
+
+                     <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                        <label className="text-xs font-bold text-boss-muted uppercase mb-2 block">{t.macros}</label>
+                        <div className="grid grid-cols-3 gap-3">
+                            <div>
+                                <label className="text-[10px] font-bold text-green-500 uppercase">{t.protein} (g)</label>
+                                <input 
+                                    type="number"
+                                    value={statsForm.protein}
+                                    onChange={e => setStatsForm({...statsForm, protein: e.target.value})}
+                                    className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm dark:text-white mt-1"
+                                    placeholder="0"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-[10px] font-bold text-yellow-600 uppercase">{t.carbs} (g)</label>
+                                <input 
+                                    type="number"
+                                    value={statsForm.carbs}
+                                    onChange={e => setStatsForm({...statsForm, carbs: e.target.value})}
+                                    className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm dark:text-white mt-1"
+                                    placeholder="0"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-[10px] font-bold text-red-500 uppercase">{t.fat} (g)</label>
+                                <input 
+                                    type="number"
+                                    value={statsForm.fats}
+                                    onChange={e => setStatsForm({...statsForm, fats: e.target.value})}
+                                    className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm dark:text-white mt-1"
+                                    placeholder="0"
+                                />
+                            </div>
+                        </div>
+                     </div>
+
+                     <button 
+                        onClick={handleSaveStats}
+                        className="w-full py-4 bg-boss-primary text-white rounded-xl font-bold flex items-center justify-center gap-2 shadow-lg shadow-boss-primary/20"
+                     >
+                         <Save size={20} />
+                         {t.save}
+                     </button>
+                 </div>
+            </div>
+        </div>
+      )}
+
+      {/* Goal Setting Modal */}
+      {isEditingGoal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
+             <div className="bg-white dark:bg-boss-darkcard w-full max-w-sm rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 slide-in-from-bottom-4">
+                 <div className="flex justify-between items-center mb-6">
+                     <h3 className="font-bold text-xl text-boss-dark dark:text-white">{t.editGoal}</h3>
+                     <button onClick={() => setIsEditingGoal(false)}><X className="text-zinc-400" /></button>
+                 </div>
+
+                 <div className="space-y-4">
+                     <div>
+                         <label className="text-xs font-bold text-boss-muted uppercase">{t.dailyGoal} (kcal)</label>
+                         <input 
+                            type="number" 
+                            value={goalForm.calories}
+                            onChange={e => setGoalForm({...goalForm, calories: e.target.value})}
+                            className="w-full p-3 bg-zinc-50 dark:bg-zinc-900 rounded-xl text-2xl font-bold text-boss-primary mt-1"
+                            placeholder="2000"
+                         />
+                     </div>
+                     
+                     {/* Optional Macros */}
+                     <div className="grid grid-cols-3 gap-3">
+                         <div>
+                            <label className="text-[10px] font-bold text-boss-muted uppercase">Protein</label>
+                            <input 
+                                type="number" 
+                                value={goalForm.protein}
+                                onChange={e => setGoalForm({...goalForm, protein: e.target.value})}
+                                className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm dark:text-white"
+                            />
+                         </div>
+                         <div>
+                            <label className="text-[10px] font-bold text-boss-muted uppercase">Carbs</label>
+                            <input 
+                                type="number" 
+                                value={goalForm.carbs}
+                                onChange={e => setGoalForm({...goalForm, carbs: e.target.value})}
+                                className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm dark:text-white"
+                            />
+                         </div>
+                         <div>
+                            <label className="text-[10px] font-bold text-boss-muted uppercase">Fat</label>
+                            <input 
+                                type="number" 
+                                value={goalForm.fats}
+                                onChange={e => setGoalForm({...goalForm, fats: e.target.value})}
+                                className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm dark:text-white"
+                            />
+                         </div>
+                     </div>
+
+                     <button 
+                        onClick={handleSaveGoal}
+                        className="w-full py-4 bg-boss-secondary text-white rounded-xl font-bold flex items-center justify-center gap-2 shadow-lg shadow-boss-secondary/20"
+                     >
+                         <Save size={20} />
+                         {t.save}
+                     </button>
+                 </div>
+             </div>
           </div>
       )}
 

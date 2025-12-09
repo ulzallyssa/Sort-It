@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { LayoutDashboard, Dumbbell, UtensilsCrossed, Calendar as CalIcon, Users } from 'lucide-react';
 import { format } from 'date-fns';
-import { Workout, Meal, Task, Goal, Language, Theme, WorkoutPlan, NutritionGoals, MoodEntry, User, ShoppingItem } from './types';
+import { Workout, Meal, Task, Goal, Language, Theme, WorkoutPlan, NutritionGoals, MoodEntry, User, ShoppingItem, DailyStats, MealPrep } from './types';
 import Dashboard from './components/Dashboard';
 import Fitness from './components/Fitness';
 import Nutrition from './components/Nutrition';
@@ -32,6 +32,10 @@ const App: React.FC = () => {
     fats: 65
   });
   
+  // New Nutrition State
+  const [dailyStats, setDailyStats] = useState<DailyStats[]>([]);
+  const [mealPreps, setMealPreps] = useState<MealPrep[]>([]);
+  
   // Settings
   const [theme, setTheme] = useState<Theme>('light');
   const [lang, setLang] = useState<Language>('en');
@@ -55,6 +59,8 @@ const App: React.FC = () => {
     load('moods', setMoods);
     load('nutritionGoals', setNutritionGoals);
     load('shoppingList', setShoppingList);
+    load('dailyStats', setDailyStats);
+    load('mealPreps', setMealPreps);
     
     // Load Settings
     const savedTheme = localStorage.getItem('theme_pref');
@@ -77,6 +83,8 @@ const App: React.FC = () => {
   useEffect(() => { localStorage.setItem('moods', JSON.stringify(moods)); }, [moods]);
   useEffect(() => { localStorage.setItem('nutritionGoals', JSON.stringify(nutritionGoals)); }, [nutritionGoals]);
   useEffect(() => { localStorage.setItem('shoppingList', JSON.stringify(shoppingList)); }, [shoppingList]);
+  useEffect(() => { localStorage.setItem('dailyStats', JSON.stringify(dailyStats)); }, [dailyStats]);
+  useEffect(() => { localStorage.setItem('mealPreps', JSON.stringify(mealPreps)); }, [mealPreps]);
   
   // Persist Settings
   useEffect(() => { localStorage.setItem('theme_pref', theme); }, [theme]);
@@ -128,9 +136,6 @@ const App: React.FC = () => {
         }
 
         // If it's a recurring task, we need to check if it happens TODAY
-        // Simplified: Only notifying for the base date or if recurrence logic matches today
-        // For robust recurring notifications, we'd need deeper logic.
-        // Here we just check if today matches the recurrence rule.
         let isTodayEvent = false;
         if (task.repeat === 'daily') isTodayEvent = true;
         else if (task.repeat === 'weekly') isTodayEvent = now.getDay() === eventTime.getDay();
@@ -155,10 +160,6 @@ const App: React.FC = () => {
         // Check if we are within the minute of the trigger time
         const diff = Math.abs(now.getTime() - triggerTime.getTime());
         if (diff < 60000) { // Within 1 minute
-            // Check if already notified to avoid spam? 
-            // Basic implementation: rely on browser throttling or just fire.
-            // To properly dedup, we'd need a 'lastNotified' timestamp on the task or local state.
-            // For this demo, we assume browser handles spam or it fires once per minute max.
              if (Notification.permission === 'granted') {
                  // Use a tag to prevent duplicate notifications for the same task in the same time window
                  new Notification(task.title, {
@@ -217,6 +218,8 @@ const App: React.FC = () => {
       goals,
       moods,
       shoppingList,
+      dailyStats,
+      mealPreps,
       nutritionGoals,
       settings: { theme, lang }
     };
@@ -252,6 +255,8 @@ const App: React.FC = () => {
                 setGoals(data.goals || []);
                 setMoods(data.moods || []);
                 setShoppingList(data.shoppingList || []);
+                setDailyStats(data.dailyStats || []);
+                setMealPreps(data.mealPreps || []);
                 setNutritionGoals(data.nutritionGoals || { calories: 2000, protein: 140, carbs: 220, fats: 65 });
                 
                 if (data.settings) {
@@ -310,6 +315,10 @@ const App: React.FC = () => {
         <Nutrition 
           meals={meals} 
           onUpdateMeals={setMeals} 
+          dailyStats={dailyStats}
+          onUpdateDailyStats={setDailyStats}
+          mealPreps={mealPreps}
+          onUpdateMealPreps={setMealPreps}
           goals={nutritionGoals}
           onUpdateGoals={setNutritionGoals}
           shoppingList={shoppingList}
