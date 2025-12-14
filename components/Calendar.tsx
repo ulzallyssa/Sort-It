@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { format, addMonths, endOfMonth, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isToday, addWeeks } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
-import { Check, Plus, Trash2, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, Bell, Repeat, X, AlignLeft } from 'lucide-react';
+import { Check, Plus, Trash2, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, Bell, Repeat, X } from 'lucide-react';
 import { Task, RepeatFrequency, ReminderOption } from '../types';
 
 // Polyfills for missing date-fns exports
