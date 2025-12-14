@@ -99,6 +99,15 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
     return false;
   };
 
+  // Check completion for a specific date (handles recurring logic)
+  const isTaskCompletedOnDate = (task: Task, date: Date) => {
+    if (task.repeat && task.repeat !== 'none') {
+        const dateStr = format(date, 'yyyy-MM-dd');
+        return task.completedDates?.includes(dateStr) ?? false;
+    }
+    return task.completed;
+  };
+
   // --- Actions ---
 
   const openAddModal = () => {
@@ -134,6 +143,7 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
       id: Date.now().toString(),
       title: newEvent.title,
       completed: false,
+      completedDates: [],
       date: startD,
       endDate: endD,
       allDay: newEvent.allDay,
@@ -154,7 +164,29 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
   };
 
   const toggleTask = (id: string) => {
-    onUpdateTasks(tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
+    const dateStr = format(selectedDate, 'yyyy-MM-dd');
+    
+    const updatedTasks = tasks.map(t => {
+      if (t.id !== id) return t;
+
+      // Handle Recurring Task Toggle
+      if (t.repeat && t.repeat !== 'none') {
+          const completedDates = t.completedDates || [];
+          const isCompleted = completedDates.includes(dateStr);
+          
+          return {
+              ...t,
+              completedDates: isCompleted 
+                  ? completedDates.filter(d => d !== dateStr) // Uncheck
+                  : [...completedDates, dateStr] // Check
+          };
+      }
+      
+      // Handle Regular Task Toggle
+      return { ...t, completed: !t.completed };
+    });
+
+    onUpdateTasks(updatedTasks);
   };
 
   const deleteTask = (id: string) => {
@@ -196,8 +228,12 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
       return tasks.filter(t => isTaskVisibleForDate(t, date));
   };
 
+  // We need to check completion specific to the selected date
   const selectedDayTasks = getTasksForDay(selectedDate).sort((a, b) => {
-      if (a.completed !== b.completed) return a.completed ? 1 : -1;
+      const aComp = isTaskCompletedOnDate(a, selectedDate);
+      const bComp = isTaskCompletedOnDate(b, selectedDate);
+      
+      if (aComp !== bComp) return aComp ? 1 : -1;
       if (a.allDay && !b.allDay) return -1;
       if (!a.allDay && b.allDay) return 1;
       if (a.time && b.time) return a.time.localeCompare(b.time);
@@ -292,290 +328,272 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
        </div>
 
        {/* Calendar Grid Container */}
-       <div className="bg-white dark:bg-boss-darkcard rounded-2xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800 overflow-hidden mb-6">
-            <div className="flex items-center justify-between p-4 border-b border-zinc-100 dark:border-zinc-800">
-                <button onClick={prev} className="p-2 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg transition-colors">
-                    <ChevronLeft className="w-5 h-5 text-boss-muted" />
-                </button>
-                <div className="text-center" onClick={jumpToToday}>
-                    <h3 className="font-bold text-boss-dark dark:text-white text-lg cursor-pointer hover:text-boss-primary transition-colors">
-                        {format(currentDate, 'MMMM yyyy', { locale })}
-                    </h3>
-                </div>
-                <button onClick={next} className="p-2 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-lg transition-colors">
-                    <ChevronRight className="w-5 h-5 text-boss-muted" />
-                </button>
-            </div>
+       <div className="bg-white dark:bg-boss-darkcard rounded-3xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800 p-4 mb-6">
+          
+          {/* Calendar Header Nav */}
+          <div className="flex items-center justify-between mb-4">
+              <button onClick={prev} className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg text-boss-muted">
+                  <ChevronLeft size={20} />
+              </button>
+              <div className="text-center cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900 px-3 py-1 rounded-lg transition-colors" onClick={jumpToToday}>
+                  <h3 className="font-bold text-boss-dark dark:text-white">
+                      {format(currentDate, 'MMMM yyyy', { locale })}
+                  </h3>
+              </div>
+              <button onClick={next} className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg text-boss-muted">
+                  <ChevronRight size={20} />
+              </button>
+          </div>
 
-            <div className="grid grid-cols-7 p-2 bg-zinc-50/50 dark:bg-zinc-900/50 border-b border-zinc-100 dark:border-zinc-800">
-                {weekDayNames.map(day => (
-                    <div key={day} className="text-center text-[10px] uppercase font-bold text-boss-muted py-1">
-                        {day}
-                    </div>
-                ))}
-            </div>
+          {/* Days Header */}
+          <div className="grid grid-cols-7 text-center mb-2">
+              {weekDayNames.map((day, i) => (
+                  <div key={i} className="text-[10px] font-bold text-boss-muted uppercase tracking-wider">{day}</div>
+              ))}
+          </div>
 
-            <div className="grid grid-cols-7 p-2 gap-y-1">
-                {calendarDays.map((day) => {
-                    const isSelected = isSameDay(day, selectedDate);
-                    const isCurrentMonth = isSameMonth(day, currentDate);
-                    const isTodayDate = isToday(day);
-                    const dayTasks = getTasksForDay(day);
-                    const hasTasks = dayTasks.length > 0;
-                    const allCompleted = hasTasks && dayTasks.every(t => t.completed);
+          {/* Days Grid */}
+          <div className="grid grid-cols-7 gap-1">
+              {calendarDays.map(day => {
+                  const isCurrentMonth = isSameMonth(day, currentDate);
+                  const isSelected = isSameDay(day, selectedDate);
+                  const isTodayDay = isToday(day);
+                  
+                  // Check if there are tasks for this day
+                  // We just need to know if ANY task exists, not completion
+                  const hasTasks = tasks.some(t => isTaskVisibleForDate(t, day));
+                  
+                  // Check if all tasks for this day are done (for the dot color)
+                  const dayTasks = tasks.filter(t => isTaskVisibleForDate(t, day));
+                  const allDone = dayTasks.length > 0 && dayTasks.every(t => isTaskCompletedOnDate(t, day));
 
-                    return (
-                        <div key={day.toISOString()} className="flex flex-col items-center justify-center py-1">
-                            <button 
-                                onClick={() => setSelectedDate(day)}
-                                className={`
-                                    w-9 h-9 rounded-full flex items-center justify-center text-sm font-medium relative transition-all
-                                    ${isSelected 
-                                        ? 'bg-boss-primary text-white shadow-lg shadow-boss-primary/30 scale-110 z-10' 
-                                        : isTodayDate 
-                                            ? 'bg-boss-secondary/20 text-boss-secondary font-bold ring-1 ring-boss-secondary'
-                                            : isCurrentMonth ? 'text-boss-dark dark:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800' : 'text-zinc-300 dark:text-zinc-600'
-                                    }
-                                `}
-                            >
-                                {format(day, 'd')}
-                                {hasTasks && !isSelected && (
-                                    <span className={`absolute bottom-1.5 w-1 h-1 rounded-full ${allCompleted ? 'bg-green-500' : 'bg-boss-secondary'}`}></span>
-                                )}
-                            </button>
-                        </div>
-                    )
-                })}
-            </div>
+                  return (
+                      <button
+                          key={day.toISOString()}
+                          onClick={() => setSelectedDate(day)}
+                          className={`
+                              aspect-square rounded-xl flex flex-col items-center justify-center relative transition-all
+                              ${isSelected ? 'bg-boss-primary text-white shadow-md transform scale-105 z-10' : 'hover:bg-zinc-50 dark:hover:bg-zinc-800'}
+                              ${!isCurrentMonth && !isSelected ? 'opacity-30' : ''}
+                          `}
+                      >
+                          <span className={`text-sm font-bold ${isTodayDay && !isSelected ? 'text-boss-primary' : ''}`}>
+                              {format(day, 'd')}
+                          </span>
+                          
+                          {/* Dot Indicator */}
+                          {hasTasks && (
+                              <div className={`mt-1 w-1.5 h-1.5 rounded-full ${
+                                  isSelected ? 'bg-white' : 
+                                  (allDone ? 'bg-green-500' : 'bg-boss-secondary')
+                              }`}></div>
+                          )}
+                      </button>
+                  );
+              })}
+          </div>
        </div>
 
-       {/* Selected Day Tasks Section */}
-       <div className="animate-in slide-in-from-bottom-4 duration-300 pb-20">
-            <div className="flex items-center justify-between mb-4 px-1">
-                <div>
-                    <h3 className="font-bold text-xl text-boss-dark dark:text-white">
-                        {isToday(selectedDate) ? t.today : format(selectedDate, 'EEEE', { locale })}
-                    </h3>
-                    <p className="text-sm text-boss-muted">{format(selectedDate, 'd. MMMM yyyy', { locale })}</p>
-                </div>
-                {selectedDayTasks.length > 0 && (
-                    <div className="bg-boss-primary/10 dark:bg-boss-primary/20 text-boss-primary px-3 py-1 rounded-full text-xs font-bold">
-                        {selectedDayTasks.filter(t => t.completed).length} / {selectedDayTasks.length} {t.completed}
-                    </div>
-                )}
-            </div>
+       {/* Tasks List for Selected Date */}
+       <div className="mb-24">
+           <div className="flex justify-between items-center mb-4">
+               <h3 className="font-bold text-lg text-boss-dark dark:text-white flex items-center gap-2">
+                   {isToday(selectedDate) ? t.today : format(selectedDate, 'EEEE, d. MMM', { locale })}
+                   <span className="text-xs font-normal text-boss-muted bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 rounded-full">
+                       {selectedDayTasks.length}
+                   </span>
+               </h3>
+               <button 
+                  onClick={openAddModal}
+                  className="p-2 bg-boss-primary text-white rounded-xl shadow-lg shadow-boss-primary/20 hover:scale-105 transition-transform"
+               >
+                   <Plus size={20} />
+               </button>
+           </div>
 
-            <div className="space-y-3">
-                {selectedDayTasks.length === 0 && (
-                    <div className="text-center py-10 border-2 border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl flex flex-col items-center">
-                        <div className="bg-zinc-50 dark:bg-zinc-900 p-3 rounded-full mb-3">
-                             <CalendarIcon className="w-6 h-6 text-zinc-300" />
-                        </div>
-                        <p className="text-zinc-400 text-sm font-medium">{t.empty}</p>
-                    </div>
-                )}
+           <div className="space-y-3">
+               {selectedDayTasks.length === 0 ? (
+                   <div className="text-center py-10 text-boss-muted flex flex-col items-center border-2 border-dashed border-zinc-100 dark:border-zinc-800 rounded-3xl">
+                       <CalendarIcon className="mb-2 opacity-20" size={32} />
+                       <p>{t.empty}</p>
+                   </div>
+               ) : (
+                   selectedDayTasks.map(task => {
+                       const isCompleted = isTaskCompletedOnDate(task, selectedDate);
+                       return (
+                           <div 
+                               key={task.id} 
+                               className={`
+                                   flex items-center p-4 rounded-2xl border transition-all animate-in slide-in-from-bottom-2 duration-300
+                                   ${isCompleted 
+                                       ? 'bg-zinc-50 dark:bg-zinc-900 border-transparent opacity-60' 
+                                       : 'bg-white dark:bg-boss-darkcard border-zinc-100 dark:border-zinc-800 shadow-sm'
+                                   }
+                               `}
+                           >
+                               <button 
+                                  onClick={() => toggleTask(task.id)}
+                                  className={`
+                                      w-6 h-6 rounded-full border-2 flex items-center justify-center mr-4 flex-shrink-0 transition-colors
+                                      ${isCompleted ? 'bg-green-500 border-green-500' : 'border-zinc-300 dark:border-zinc-600 hover:border-boss-primary'}
+                                  `}
+                               >
+                                   {isCompleted && <Check size={14} className="text-white" />}
+                               </button>
+                               
+                               <div className="flex-1 cursor-pointer" onClick={() => toggleTask(task.id)}>
+                                   <h4 className={`font-bold text-sm ${isCompleted ? 'line-through text-zinc-400' : 'text-boss-dark dark:text-white'}`}>
+                                       {task.title}
+                                   </h4>
+                                   <div className="flex items-center gap-3 mt-1">
+                                       {!task.allDay && task.time && (
+                                           <div className="flex items-center text-[10px] font-bold text-boss-primary bg-boss-secondary/10 px-1.5 py-0.5 rounded">
+                                               <Clock size={10} className="mr-1" />
+                                               {task.time}
+                                           </div>
+                                       )}
+                                       {task.allDay && (
+                                           <div className="text-[10px] font-bold text-boss-muted bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded">
+                                               All Day
+                                           </div>
+                                       )}
+                                       {task.repeat && task.repeat !== 'none' && (
+                                           <div className="flex items-center text-[10px] text-zinc-400">
+                                               <Repeat size={10} className="mr-1" />
+                                           </div>
+                                       )}
+                                   </div>
+                               </div>
 
-                {selectedDayTasks.map(task => (
-                    <div 
-                        key={task.id} 
-                        className={`group flex items-center justify-between p-4 rounded-2xl border transition-all duration-300 ${
-                            task.completed 
-                            ? 'bg-zinc-50 dark:bg-zinc-900 border-transparent opacity-60' 
-                            : 'bg-white dark:bg-boss-darkcard border-zinc-100 dark:border-zinc-800 shadow-sm hover:shadow-md hover:border-boss-primary/30'
-                        }`}
-                    >
-                        <div className="flex items-center space-x-3 flex-1 cursor-pointer" onClick={() => toggleTask(task.id)}>
-                            <div 
-                                className={`flex-shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${
-                                    task.completed 
-                                    ? 'bg-green-500 border-green-500 scale-110' 
-                                    : 'border-zinc-300 dark:border-zinc-600 group-hover:border-boss-primary'
-                                }`}
-                            >
-                                {task.completed && <Check size={14} className="text-white" />}
-                            </div>
-                            <div className="flex flex-col">
-                                <span className={`break-words font-medium transition-colors ${task.completed ? 'line-through text-zinc-400' : 'text-boss-dark dark:text-white'}`}>
-                                    {(lang === 'de' && task.translations?.de) ? task.translations.de : 
-                                     (lang === 'en' && task.translations?.en) ? task.translations.en : 
-                                     task.title}
-                                </span>
-                                <div className="flex items-center gap-2">
-                                    {task.allDay ? (
-                                        <span className="text-[10px] font-bold bg-indigo-50 text-indigo-500 px-1.5 py-0.5 rounded">{t.allDay}</span>
-                                    ) : task.time && (
-                                        <div className={`flex items-center text-xs mt-0.5 font-bold ${task.completed ? 'text-zinc-400' : 'text-boss-primary'}`}>
-                                            <Clock size={12} className="mr-1" />
-                                            {task.time}
-                                        </div>
-                                    )}
-                                    {task.repeat && task.repeat !== 'none' && (
-                                        <Repeat size={12} className="text-boss-muted" />
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                        <button 
-                            onClick={() => deleteTask(task.id)}
-                            className="p-2 text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all flex-shrink-0 ml-2"
-                        >
-                            <Trash2 size={18} />
-                        </button>
-                    </div>
-                ))}
-            </div>
+                               <button onClick={() => deleteTask(task.id)} className="text-zinc-300 hover:text-red-500 p-2">
+                                   <Trash2 size={16} />
+                               </button>
+                           </div>
+                       );
+                   })
+               )}
+           </div>
        </div>
 
-        {/* Floating Action Button Wrapper - Centered correctly for mobile */}
-        <div className="fixed bottom-32 left-1/2 transform -translate-x-1/2 w-full max-w-md z-40 pointer-events-none flex justify-end px-4">
-            <button 
-                onClick={openAddModal}
-                className="w-14 h-14 bg-boss-primary text-white rounded-full shadow-xl shadow-boss-primary/40 flex items-center justify-center hover:scale-105 active:scale-95 transition-all pointer-events-auto"
-            >
-                <Plus size={28} />
-            </button>
-        </div>
+       {/* ADD TASK MODAL */}
+       {isModalOpen && (
+           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
+               <div className="bg-white dark:bg-boss-darkcard w-full max-w-sm rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 slide-in-from-bottom-4">
+                   <div className="flex justify-between items-center mb-6">
+                       <h3 className="font-bold text-xl text-boss-dark dark:text-white">{t.newEvent}</h3>
+                       <button onClick={() => setIsModalOpen(false)}><X className="text-zinc-400" /></button>
+                   </div>
 
-        {/* Add Event Modal */}
-        {isModalOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
-                <div className="bg-white dark:bg-boss-darkcard w-full max-w-md rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 slide-in-from-bottom-4">
-                    <div className="flex justify-between items-center mb-6">
-                        <h3 className="font-bold text-xl dark:text-white">{t.newEvent}</h3>
-                        <button onClick={() => setIsModalOpen(false)}><X className="text-zinc-400" /></button>
-                    </div>
+                   <div className="space-y-4">
+                       <div>
+                           <label className="text-xs font-bold text-boss-muted uppercase">{t.eventTitle}</label>
+                           <input 
+                               type="text" 
+                               value={newEvent.title}
+                               onChange={e => setNewEvent({...newEvent, title: e.target.value})}
+                               className="w-full p-3 bg-zinc-50 dark:bg-zinc-900 rounded-xl font-bold text-boss-dark dark:text-white mt-1 focus:ring-2 focus:ring-boss-primary outline-none"
+                               placeholder="Meeting, Workout..."
+                               autoFocus
+                           />
+                       </div>
 
-                    <div className="space-y-5">
-                        {/* Title */}
-                        <div className="space-y-1">
-                            <label className="text-[10px] font-bold text-boss-muted uppercase flex items-center gap-1">
-                                <AlignLeft size={12}/> {t.eventTitle}
-                            </label>
-                            <input 
-                                type="text"
-                                autoFocus={false}
-                                value={newEvent.title}
-                                onChange={(e) => setNewEvent({...newEvent, title: e.target.value})}
-                                placeholder="Dinner with Mom..."
-                                className="w-full p-3 bg-zinc-50 dark:bg-zinc-900 rounded-xl text-boss-dark dark:text-white font-medium focus:ring-2 focus:ring-boss-primary border-none"
-                            />
-                        </div>
+                       <div className="flex items-center justify-between py-2">
+                           <span className="text-sm font-bold text-boss-dark dark:text-white">{t.allDay}</span>
+                           <button 
+                              onClick={() => setNewEvent({...newEvent, allDay: !newEvent.allDay})}
+                              className={`w-12 h-6 rounded-full transition-colors relative ${newEvent.allDay ? 'bg-boss-primary' : 'bg-zinc-200 dark:bg-zinc-700'}`}
+                           >
+                               <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${newEvent.allDay ? 'left-7' : 'left-1'}`}></div>
+                           </button>
+                       </div>
 
-                        {/* All Day Toggle */}
-                        <div className="flex items-center justify-between py-2 bg-zinc-50 dark:bg-zinc-900/50 p-3 rounded-xl">
-                            <div className="flex items-center gap-2 text-boss-dark dark:text-white font-medium text-sm">
-                                <Clock size={16} className="text-boss-primary"/>
-                                {t.allDay}
-                            </div>
-                            
-                            {/* Enhanced Toggle Switch */}
-                            <div 
-                                className={`w-16 h-8 flex items-center rounded-full p-1 transition-all duration-300 cursor-pointer ${
-                                    newEvent.allDay 
-                                    ? 'bg-boss-primary ring-2 ring-boss-primary/20' 
-                                    : 'bg-zinc-200 dark:bg-zinc-700'
-                                }`}
-                                onClick={() => setNewEvent({...newEvent, allDay: !newEvent.allDay})}
-                            >
-                                <div 
-                                    className={`w-6 h-6 rounded-full shadow-md transform duration-300 ease-out flex items-center justify-center bg-white dark:bg-zinc-50 ${
-                                        newEvent.allDay ? 'translate-x-8' : 'translate-x-0'
-                                    }`}
-                                >
-                                     {newEvent.allDay && <Check size={14} className="text-boss-primary font-bold" />}
-                                </div>
-                            </div>
-                        </div>
+                       <div className="grid grid-cols-2 gap-4">
+                           <div>
+                               <label className="text-xs font-bold text-boss-muted uppercase">{t.starts}</label>
+                               <input 
+                                  type="date" 
+                                  value={newEvent.startDate}
+                                  onChange={e => setNewEvent({...newEvent, startDate: e.target.value, endDate: e.target.value})} // simplified end date sync
+                                  className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm mt-1 dark:text-white"
+                               />
+                               {!newEvent.allDay && (
+                                   <input 
+                                      type="time" 
+                                      value={newEvent.startTime}
+                                      onChange={e => setNewEvent({...newEvent, startTime: e.target.value})}
+                                      className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm mt-2 dark:text-white"
+                                   />
+                               )}
+                           </div>
+                           <div>
+                               <label className="text-xs font-bold text-boss-muted uppercase">{t.ends}</label>
+                               <input 
+                                  type="date" 
+                                  value={newEvent.endDate}
+                                  onChange={e => setNewEvent({...newEvent, endDate: e.target.value})}
+                                  className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm mt-1 dark:text-white"
+                               />
+                               {!newEvent.allDay && (
+                                   <input 
+                                      type="time" 
+                                      value={newEvent.endTime}
+                                      onChange={e => setNewEvent({...newEvent, endTime: e.target.value})}
+                                      className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm mt-2 dark:text-white"
+                                   />
+                               )}
+                           </div>
+                       </div>
 
-                        {/* Date Range */}
-                        <div className="grid grid-cols-2 gap-3">
-                            <div>
-                                <label className="text-[10px] font-bold text-boss-muted uppercase mb-1">{t.starts}</label>
-                                <input 
-                                    type="date"
-                                    value={newEvent.startDate}
-                                    onChange={(e) => setNewEvent({...newEvent, startDate: e.target.value})}
-                                    className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm dark:text-white"
-                                />
-                                {!newEvent.allDay && (
-                                    <input 
-                                        type="time"
-                                        value={newEvent.startTime}
-                                        onChange={(e) => setNewEvent({...newEvent, startTime: e.target.value})}
-                                        className="w-full p-2 mt-1 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm dark:text-white"
-                                    />
-                                )}
-                            </div>
-                            <div>
-                                <label className="text-[10px] font-bold text-boss-muted uppercase mb-1">{t.ends}</label>
-                                <input 
-                                    type="date"
-                                    value={newEvent.endDate}
-                                    onChange={(e) => setNewEvent({...newEvent, endDate: e.target.value})}
-                                    className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm dark:text-white"
-                                />
-                                {!newEvent.allDay && (
-                                    <input 
-                                        type="time"
-                                        value={newEvent.endTime}
-                                        onChange={(e) => setNewEvent({...newEvent, endTime: e.target.value})}
-                                        className="w-full p-2 mt-1 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm dark:text-white"
-                                    />
-                                )}
-                            </div>
-                        </div>
+                       <div className="grid grid-cols-2 gap-4">
+                           <div>
+                               <label className="text-xs font-bold text-boss-muted uppercase flex items-center gap-1">
+                                   <Repeat size={12}/> {t.repeat}
+                               </label>
+                               <select 
+                                  value={newEvent.repeat}
+                                  onChange={e => setNewEvent({...newEvent, repeat: e.target.value as RepeatFrequency})}
+                                  className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm mt-1 dark:text-white"
+                               >
+                                   {Object.entries(t.repeats).map(([key, label]) => (
+                                       <option key={key} value={key}>{label}</option>
+                                   ))}
+                               </select>
+                           </div>
+                           <div>
+                               <label className="text-xs font-bold text-boss-muted uppercase flex items-center gap-1">
+                                   <Bell size={12}/> {t.reminder}
+                               </label>
+                               <select 
+                                  value={newEvent.reminder}
+                                  onChange={e => setNewEvent({...newEvent, reminder: e.target.value as ReminderOption})}
+                                  className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm mt-1 dark:text-white"
+                               >
+                                   {Object.entries(t.reminders).map(([key, label]) => (
+                                       <option key={key} value={key}>{label}</option>
+                                   ))}
+                               </select>
+                           </div>
+                       </div>
 
-                        {/* Options */}
-                        <div className="grid grid-cols-2 gap-3">
-                            <div className="space-y-1">
-                                <label className="text-[10px] font-bold text-boss-muted uppercase flex items-center gap-1">
-                                    <Repeat size={12}/> {t.repeat}
-                                </label>
-                                <select 
-                                    value={newEvent.repeat}
-                                    onChange={(e) => setNewEvent({...newEvent, repeat: e.target.value as RepeatFrequency})}
-                                    className="w-full p-2.5 bg-zinc-50 dark:bg-zinc-900 rounded-xl text-sm dark:text-white appearance-none"
-                                >
-                                    {Object.entries(t.repeats).map(([key, label]) => (
-                                        <option key={key} value={key}>{label}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="space-y-1">
-                                <label className="text-[10px] font-bold text-boss-muted uppercase flex items-center gap-1">
-                                    <Bell size={12}/> {t.reminder}
-                                </label>
-                                <select 
-                                    value={newEvent.reminder}
-                                    onChange={(e) => setNewEvent({...newEvent, reminder: e.target.value as ReminderOption})}
-                                    className="w-full p-2.5 bg-zinc-50 dark:bg-zinc-900 rounded-xl text-sm dark:text-white appearance-none"
-                                >
-                                    {Object.entries(t.reminders).map(([key, label]) => (
-                                        <option key={key} value={key}>{label}</option>
-                                    ))}
-                                </select>
-                            </div>
-                        </div>
-
-                        {/* Actions */}
-                        <div className="flex gap-3 pt-2">
-                            <button 
-                                onClick={() => setIsModalOpen(false)}
-                                className="flex-1 py-3 bg-zinc-100 dark:bg-zinc-800 text-boss-dark dark:text-zinc-300 font-bold rounded-xl"
-                            >
-                                {t.cancel}
-                            </button>
-                            <button 
-                                onClick={handleSaveEvent}
-                                className="flex-1 py-3 bg-boss-primary text-white font-bold rounded-xl shadow-lg shadow-boss-primary/20"
-                            >
-                                {t.save}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        )}
+                       <div className="flex gap-3 pt-2">
+                           <button 
+                              onClick={() => setIsModalOpen(false)}
+                              className="flex-1 py-3 text-boss-muted font-bold hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-xl transition-colors"
+                           >
+                               {t.cancel}
+                           </button>
+                           <button 
+                              onClick={handleSaveEvent}
+                              disabled={!newEvent.title}
+                              className="flex-1 py-3 bg-boss-primary text-white font-bold rounded-xl shadow-lg disabled:opacity-50"
+                           >
+                               {t.save}
+                           </button>
+                       </div>
+                   </div>
+               </div>
+           </div>
+       )}
 
     </div>
   );

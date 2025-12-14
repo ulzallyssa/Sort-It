@@ -201,22 +201,61 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
         workouts: workouts.filter(w => isInRange(w.date)),
         meals: meals.filter(m => isInRange(m.date)),
         tasks: tasks.filter(t => isTaskVisible(t)).sort((a, b) => {
-             if (a.completed !== b.completed) return a.completed ? 1 : -1;
+             // Basic sort, completion check logic is handled in render because it depends on view date for recurring items
              if (a.time && b.time) return a.time.localeCompare(b.time);
              return 0;
         })
     };
   }, [viewMode, currentDate, workouts, meals, tasks]);
 
+  // Helper to determine if a task is "done" relative to the current view
+  const getTaskCompletionStatus = (task: Task) => {
+      if (task.repeat && task.repeat !== 'none') {
+          // If viewing a specific day, check that specific day
+          if (viewMode === 'day') {
+              const dateStr = format(currentDate, 'yyyy-MM-dd');
+              return task.completedDates?.includes(dateStr) ?? false;
+          }
+          // If viewing week/month, "completed" is ambiguous for recurring tasks.
+          // We default to false or checking if it was done "today" if today is in range, 
+          // but for list view it's cleaner to show unchecked or disabled.
+          // Let's return false to allow checking it for "Today" if today is the anchor, or just hide check.
+          // Strategy: In week/month view, we don't show checkbox state for recurring tasks to avoid confusion,
+          // OR we check if it is completed for the `currentDate` (which acts as cursor).
+          const dateStr = format(currentDate, 'yyyy-MM-dd');
+          return task.completedDates?.includes(dateStr) ?? false;
+      }
+      return task.completed;
+  };
+
   // KPI Calculation
   const kpis = useMemo(() => {
       const totalWorkouts = filteredData.workouts.length;
-      const completedTasks = filteredData.tasks.filter(t => t.completed).length;
+      const completedTasks = filteredData.tasks.filter(t => getTaskCompletionStatus(t)).length;
       return { totalWorkouts, completedTasks };
-  }, [filteredData]);
+  }, [filteredData, currentDate, viewMode]); // Depend on currentDate/viewMode for recurring completion check
 
   const handleToggleTask = (id: string) => {
-    const updatedTasks = tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t);
+    // When toggling from Dashboard, we toggle for the `currentDate` being viewed.
+    const dateStr = format(currentDate, 'yyyy-MM-dd');
+
+    const updatedTasks = tasks.map(t => {
+        if (t.id !== id) return t;
+
+        if (t.repeat && t.repeat !== 'none') {
+            const completedDates = t.completedDates || [];
+            const isCompleted = completedDates.includes(dateStr);
+            return {
+                ...t,
+                completedDates: isCompleted 
+                    ? completedDates.filter(d => d !== dateStr) 
+                    : [...completedDates, dateStr]
+            };
+        }
+        
+        return { ...t, completed: !t.completed };
+    });
+    
     onUpdateTasks(updatedTasks);
   };
 
@@ -389,7 +428,7 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
           <div className="flex justify-between items-end mb-3 px-1">
               <h3 className="font-bold text-lg text-boss-dark dark:text-white">{t.todos}</h3>
               <span className="text-xs font-bold bg-boss-secondary/10 text-boss-secondary px-2 py-1 rounded-lg">
-                  {filteredData.tasks.filter(t => !t.completed).length} Remaining
+                  {filteredData.tasks.filter(t => !getTaskCompletionStatus(t)).length} Remaining
               </span>
           </div>
           
@@ -399,34 +438,37 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
                       {t.noTasks}
                   </div>
               )}
-              {filteredData.tasks.map(task => (
-                  <div 
-                    key={task.id} 
-                    onClick={() => handleToggleTask(task.id)}
-                    className={`flex items-center p-3 rounded-xl border transition-all cursor-pointer ${
-                        task.completed 
-                        ? 'bg-zinc-50 dark:bg-zinc-900 border-transparent opacity-60' 
-                        : 'bg-white dark:bg-boss-darkcard border-zinc-100 dark:border-zinc-800 shadow-sm hover:border-boss-primary/50'
-                    }`}
-                  >
-                      <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center mr-3 transition-colors ${task.completed ? 'bg-green-500 border-green-500' : 'border-zinc-300 dark:border-zinc-600'}`}>
-                          {task.completed && <CheckCircle size={14} className="text-white" />}
+              {filteredData.tasks.map(task => {
+                  const isCompleted = getTaskCompletionStatus(task);
+                  return (
+                      <div 
+                        key={task.id} 
+                        onClick={() => handleToggleTask(task.id)}
+                        className={`flex items-center p-3 rounded-xl border transition-all cursor-pointer ${
+                            isCompleted 
+                            ? 'bg-zinc-50 dark:bg-zinc-900 border-transparent opacity-60' 
+                            : 'bg-white dark:bg-boss-darkcard border-zinc-100 dark:border-zinc-800 shadow-sm hover:border-boss-primary/50'
+                        }`}
+                      >
+                          <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center mr-3 transition-colors ${isCompleted ? 'bg-green-500 border-green-500' : 'border-zinc-300 dark:border-zinc-600'}`}>
+                              {isCompleted && <CheckCircle size={14} className="text-white" />}
+                          </div>
+                          <div className="flex-1">
+                              <p className={`font-medium text-sm ${isCompleted ? 'line-through text-zinc-400' : 'text-boss-dark dark:text-white'}`}>
+                                {(lang === 'de' && task.translations?.de) ? task.translations.de : 
+                                 (lang === 'en' && task.translations?.en) ? task.translations.en : 
+                                 task.title}
+                              </p>
+                              {task.time && (
+                                  <div className={`flex items-center text-[10px] font-bold mt-0.5 ${isCompleted ? 'text-zinc-400' : 'text-boss-primary'}`}>
+                                      <Clock size={10} className="mr-1" />
+                                      {task.time}
+                                  </div>
+                              )}
+                          </div>
                       </div>
-                      <div className="flex-1">
-                          <p className={`font-medium text-sm ${task.completed ? 'line-through text-zinc-400' : 'text-boss-dark dark:text-white'}`}>
-                            {(lang === 'de' && task.translations?.de) ? task.translations.de : 
-                             (lang === 'en' && task.translations?.en) ? task.translations.en : 
-                             task.title}
-                          </p>
-                          {task.time && (
-                              <div className={`flex items-center text-[10px] font-bold mt-0.5 ${task.completed ? 'text-zinc-400' : 'text-boss-primary'}`}>
-                                  <Clock size={10} className="mr-1" />
-                                  {task.time}
-                              </div>
-                          )}
-                      </div>
-                  </div>
-              ))}
+                  );
+              })}
           </div>
       </div>
 

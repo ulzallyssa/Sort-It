@@ -1,3 +1,4 @@
+
 export interface Workout {
   id: string;
   name: string;
@@ -79,6 +80,7 @@ export interface Task {
   id: string;
   title: string;
   completed: boolean;
+  completedDates?: string[]; // Array of ISO Date strings (YYYY-MM-DD) for recurring task completion
   date: Date; // Acts as Start Date
   endDate?: Date;
   allDay?: boolean;
