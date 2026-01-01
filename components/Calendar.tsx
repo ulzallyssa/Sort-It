@@ -1,7 +1,8 @@
+
 import React, { useState } from 'react';
-import { format, addMonths, endOfMonth, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isToday, addWeeks } from 'date-fns';
+import { format, addMonths, endOfMonth, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, isToday, addWeeks, isWithinInterval } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
-import { Check, Plus, Trash2, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, Bell, Repeat, X } from 'lucide-react';
+import { Check, Plus, Trash2, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, Bell, Repeat, X, AlertTriangle } from 'lucide-react';
 import { Task, RepeatFrequency, ReminderOption } from '../types';
 
 // Polyfills for missing date-fns exports
@@ -57,16 +58,25 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
     reminder: 'none'
   });
 
+  // Delete Confirmation State
+  const [deleteConfirmation, setDeleteConfirmation] = useState<{
+    taskId: string;
+    date: Date;
+  } | null>(null);
+
   const locale = lang === 'de' ? de : enUS;
 
   // --- Helpers ---
 
   const isTaskVisibleForDate = (task: Task, date: Date) => {
-    // Safety check for invalid dates
     if (!task.date) return false;
 
     const current = new Date(date);
     current.setHours(0,0,0,0);
+    const dateStr = format(current, 'yyyy-MM-dd');
+
+    // Check if this specific instance was deleted
+    if (task.deletedDates?.includes(dateStr)) return false;
     
     const start = new Date(task.date);
     if (isNaN(start.getTime())) return false;
@@ -75,31 +85,36 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
     // Task hasn't started yet
     if (current.getTime() < start.getTime()) return false;
 
-    // Handle Non-Repeating Spans
-    if (!task.repeat || task.repeat === 'none') {
-        // If it has an end date, check range
+    // Handle Recurring
+    if (task.repeat && task.repeat !== 'none') {
+        // If there's an end date, respect it
         if (task.endDate) {
             const end = new Date(task.endDate);
             if (!isNaN(end.getTime())) {
                 end.setHours(0,0,0,0);
-                return current.getTime() >= start.getTime() && current.getTime() <= end.getTime();
+                if (current.getTime() > end.getTime()) return false;
             }
         }
-        // Otherwise exact match
-        return current.getTime() === start.getTime();
+
+        if (task.repeat === 'daily') return true;
+        if (task.repeat === 'weekly') return current.getDay() === start.getDay();
+        if (task.repeat === 'monthly') return current.getDate() === start.getDate();
+        if (task.repeat === 'yearly') return current.getMonth() === start.getMonth() && current.getDate() === start.getDate();
+        return false;
     }
 
-    // Handle Recurring
-    // Simple logic: recurring tasks repeat infinitely based on start date pattern
-    if (task.repeat === 'daily') return true;
-    if (task.repeat === 'weekly') return current.getDay() === start.getDay();
-    if (task.repeat === 'monthly') return current.getDate() === start.getDate();
-    if (task.repeat === 'yearly') return current.getMonth() === start.getMonth() && current.getDate() === start.getDate();
+    // Handle Non-Repeating / Range
+    if (task.endDate) {
+        const end = new Date(task.endDate);
+        if (!isNaN(end.getTime())) {
+            end.setHours(0,0,0,0);
+            return current.getTime() >= start.getTime() && current.getTime() <= end.getTime();
+        }
+    }
     
-    return false;
+    return current.getTime() === start.getTime();
   };
 
-  // Check completion for a specific date (handles recurring logic)
   const isTaskCompletedOnDate = (task: Task, date: Date) => {
     if (task.repeat && task.repeat !== 'none') {
         const dateStr = format(date, 'yyyy-MM-dd');
@@ -115,7 +130,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
     const nextHour = new Date(now);
     nextHour.setHours(now.getHours() + 1, 0, 0, 0);
     
-    // Default to selected date
     const startStr = format(selectedDate, 'yyyy-MM-dd');
     const timeStr = format(nextHour, 'HH:mm');
 
@@ -135,7 +149,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
   const handleSaveEvent = async () => {
     if (!newEvent.title.trim()) return;
 
-    // Parse Dates
     const startD = new Date(`${newEvent.startDate}T${newEvent.allDay ? '00:00' : newEvent.startTime}`);
     const endD = new Date(`${newEvent.endDate}T${newEvent.allDay ? '23:59' : newEvent.endTime}`);
 
@@ -144,6 +157,7 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
       title: newEvent.title,
       completed: false,
       completedDates: [],
+      deletedDates: [],
       date: startD,
       endDate: endD,
       allDay: newEvent.allDay,
@@ -152,7 +166,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
       reminder: newEvent.reminder
     };
 
-    // Request Notification Permission if reminder is set
     if (newEvent.reminder !== 'none' && 'Notification' in window) {
         if (Notification.permission !== 'granted') {
             await Notification.requestPermission();
@@ -169,7 +182,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
     const updatedTasks = tasks.map(t => {
       if (t.id !== id) return t;
 
-      // Handle Recurring Task Toggle
       if (t.repeat && t.repeat !== 'none') {
           const completedDates = t.completedDates || [];
           const isCompleted = completedDates.includes(dateStr);
@@ -177,20 +189,53 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
           return {
               ...t,
               completedDates: isCompleted 
-                  ? completedDates.filter(d => d !== dateStr) // Uncheck
-                  : [...completedDates, dateStr] // Check
+                  ? completedDates.filter(d => d !== dateStr) 
+                  : [...completedDates, dateStr]
           };
       }
       
-      // Handle Regular Task Toggle
       return { ...t, completed: !t.completed };
     });
 
     onUpdateTasks(updatedTasks);
   };
 
-  const deleteTask = (id: string) => {
-    onUpdateTasks(tasks.filter(t => t.id !== id));
+  const handleDeleteTask = (id: string) => {
+      const task = tasks.find(t => t.id === id);
+      if (!task) return;
+
+      // If recurring, ask for "this day" vs "all"
+      if (task.repeat && task.repeat !== 'none') {
+          setDeleteConfirmation({ taskId: id, date: selectedDate });
+      } else {
+          // Standard delete
+          onUpdateTasks(tasks.filter(t => t.id !== id));
+      }
+  };
+
+  const confirmDeleteInstance = () => {
+      if (!deleteConfirmation) return;
+      const { taskId, date } = deleteConfirmation;
+      const dateStr = format(date, 'yyyy-MM-dd');
+
+      const updatedTasks = tasks.map(t => {
+          if (t.id === taskId) {
+              return {
+                  ...t,
+                  deletedDates: [...(t.deletedDates || []), dateStr]
+              };
+          }
+          return t;
+      });
+
+      onUpdateTasks(updatedTasks);
+      setDeleteConfirmation(null);
+  };
+
+  const confirmDeleteAll = () => {
+      if (!deleteConfirmation) return;
+      onUpdateTasks(tasks.filter(t => t.id !== deleteConfirmation.taskId));
+      setDeleteConfirmation(null);
   };
 
   // --- Navigation ---
@@ -228,7 +273,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
       return tasks.filter(t => isTaskVisibleForDate(t, date));
   };
 
-  // We need to check completion specific to the selected date
   const selectedDayTasks = getTasksForDay(selectedDate).sort((a, b) => {
       const aComp = isTaskCompletedOnDate(a, selectedDate);
       const bComp = isTaskCompletedOnDate(b, selectedDate);
@@ -257,6 +301,10 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
       reminder: "Reminder",
       save: "Save Event",
       cancel: "Cancel",
+      deleteConfirmTitle: "Delete Recurring Task",
+      deleteConfirmMsg: "Do you want to delete only this instance or the entire series?",
+      deleteOnlyToday: "Only this day",
+      deleteAll: "Every day",
       repeats: {
         none: "Never",
         daily: "Daily",
@@ -287,6 +335,10 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
       reminder: "Erinnerung",
       save: "Speichern",
       cancel: "Abbrechen",
+      deleteConfirmTitle: "Wiederholung löschen",
+      deleteConfirmMsg: "Möchten Sie nur diesen Termin oder die gesamte Serie löschen?",
+      deleteOnlyToday: "Nur heute",
+      deleteAll: "Alle Termine",
       repeats: {
         none: "Nie",
         daily: "Täglich",
@@ -307,7 +359,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
   return (
     <div className="pb-20 animate-in fade-in duration-300 relative">
        
-       {/* Header Area */}
        <div className="flex items-center justify-between mb-6">
           <h2 className="text-2xl font-bold text-boss-dark dark:text-white">{t.title}</h2>
           
@@ -327,10 +378,7 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
           </div>
        </div>
 
-       {/* Calendar Grid Container */}
        <div className="bg-white dark:bg-boss-darkcard rounded-3xl shadow-sm border border-boss-secondary/30 dark:border-zinc-800 p-4 mb-6">
-          
-          {/* Calendar Header Nav */}
           <div className="flex items-center justify-between mb-4">
               <button onClick={prev} className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg text-boss-muted">
                   <ChevronLeft size={20} />
@@ -345,26 +393,19 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
               </button>
           </div>
 
-          {/* Days Header */}
           <div className="grid grid-cols-7 text-center mb-2">
               {weekDayNames.map((day, i) => (
                   <div key={i} className="text-[10px] font-bold text-boss-muted uppercase tracking-wider">{day}</div>
               ))}
           </div>
 
-          {/* Days Grid */}
           <div className="grid grid-cols-7 gap-1">
               {calendarDays.map(day => {
                   const isCurrentMonth = isSameMonth(day, currentDate);
                   const isSelected = isSameDay(day, selectedDate);
                   const isTodayDay = isToday(day);
-                  
-                  // Check if there are tasks for this day
-                  // We just need to know if ANY task exists, not completion
-                  const hasTasks = tasks.some(t => isTaskVisibleForDate(t, day));
-                  
-                  // Check if all tasks for this day are done (for the dot color)
-                  const dayTasks = tasks.filter(t => isTaskVisibleForDate(t, day));
+                  const hasTasks = getTasksForDay(day).length > 0;
+                  const dayTasks = getTasksForDay(day);
                   const allDone = dayTasks.length > 0 && dayTasks.every(t => isTaskCompletedOnDate(t, day));
 
                   return (
@@ -380,8 +421,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
                           <span className={`text-sm font-bold ${isTodayDay && !isSelected ? 'text-boss-primary' : ''}`}>
                               {format(day, 'd')}
                           </span>
-                          
-                          {/* Dot Indicator */}
                           {hasTasks && (
                               <div className={`mt-1 w-1.5 h-1.5 rounded-full ${
                                   isSelected ? 'bg-white' : 
@@ -394,7 +433,6 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
           </div>
        </div>
 
-       {/* Tasks List for Selected Date */}
        <div className="mb-24">
            <div className="flex justify-between items-center mb-4">
                <h3 className="font-bold text-lg text-boss-dark dark:text-white flex items-center gap-2">
@@ -465,7 +503,7 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
                                    </div>
                                </div>
 
-                               <button onClick={() => deleteTask(task.id)} className="text-zinc-300 hover:text-red-500 p-2">
+                               <button onClick={() => handleDeleteTask(task.id)} className="text-zinc-300 hover:text-red-500 p-2">
                                    <Trash2 size={16} />
                                </button>
                            </div>
@@ -475,10 +513,45 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
            </div>
        </div>
 
+       {/* DELETE CONFIRMATION MODAL */}
+       {deleteConfirmation && (
+           <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
+                <div className="bg-white dark:bg-boss-darkcard w-full max-w-sm rounded-3xl p-6 shadow-2xl animate-in zoom-in-95">
+                    <div className="flex items-center gap-3 mb-4 text-orange-500">
+                        <AlertTriangle size={24} />
+                        <h3 className="font-bold text-lg text-boss-dark dark:text-white">{t.deleteConfirmTitle}</h3>
+                    </div>
+                    <p className="text-boss-muted text-sm mb-6 leading-relaxed">
+                        {t.deleteConfirmMsg}
+                    </p>
+                    <div className="space-y-3">
+                        <button 
+                            onClick={confirmDeleteInstance}
+                            className="w-full py-3 bg-boss-secondary text-white font-bold rounded-xl shadow-lg shadow-boss-secondary/20 transition-transform active:scale-95"
+                        >
+                            {t.deleteOnlyToday}
+                        </button>
+                        <button 
+                            onClick={confirmDeleteAll}
+                            className="w-full py-3 bg-red-500 text-white font-bold rounded-xl shadow-lg shadow-red-500/20 transition-transform active:scale-95"
+                        >
+                            {t.deleteAll}
+                        </button>
+                        <button 
+                            onClick={() => setDeleteConfirmation(null)}
+                            className="w-full py-3 text-boss-muted font-bold rounded-xl hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+                        >
+                            {t.cancel}
+                        </button>
+                    </div>
+                </div>
+           </div>
+       )}
+
        {/* ADD TASK MODAL */}
        {isModalOpen && (
            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
-               <div className="bg-white dark:bg-boss-darkcard w-full max-w-sm rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 slide-in-from-bottom-4">
+               <div className="bg-white dark:bg-boss-darkcard w-full max-w-sm rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 slide-in-from-bottom-4 overflow-y-auto max-h-[90vh]">
                    <div className="flex justify-between items-center mb-6">
                        <h3 className="font-bold text-xl text-boss-dark dark:text-white">{t.newEvent}</h3>
                        <button onClick={() => setIsModalOpen(false)}><X className="text-zinc-400" /></button>
@@ -513,7 +586,7 @@ const Calendar: React.FC<CalendarProps> = ({ tasks, onUpdateTasks, lang }) => {
                                <input 
                                   type="date" 
                                   value={newEvent.startDate}
-                                  onChange={e => setNewEvent({...newEvent, startDate: e.target.value, endDate: e.target.value})} // simplified end date sync
+                                  onChange={e => setNewEvent({...newEvent, startDate: e.target.value})}
                                   className="w-full p-2 bg-zinc-50 dark:bg-zinc-900 rounded-lg text-sm mt-1 dark:text-white"
                                />
                                {!newEvent.allDay && (

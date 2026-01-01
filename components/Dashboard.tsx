@@ -1,3 +1,4 @@
+
 import React, { useState, useMemo } from 'react';
 import { Activity, ChevronLeft, ChevronRight, RotateCcw, Quote, CheckCircle, Target, Clock, Smile, Frown, Meh, Angry, Laugh } from 'lucide-react';
 import { format, endOfWeek, isSameDay, isSameMonth, isWithinInterval, addDays, addWeeks, addMonths, eachDayOfInterval } from 'date-fns';
@@ -159,10 +160,15 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
 
     // Helper for task recurrence visibility
     const isTaskVisible = (task: Task) => {
+        const current = new Date(currentDate);
+        current.setHours(0,0,0,0);
+        const dateStr = format(current, 'yyyy-MM-dd');
+
+        // Check if this specific instance was deleted
+        if (task.deletedDates?.includes(dateStr)) return false;
+
         // For Day view, use precise recurrence check
         if (viewMode === 'day') {
-             const current = new Date(currentDate);
-             current.setHours(0,0,0,0);
              const start = new Date(task.date);
              start.setHours(0,0,0,0);
              
@@ -185,12 +191,9 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
         }
         
         // For Week/Month views, check if the task occurs AT ALL in the range
-        // This is a simplified check: if it repeats, we assume it occurs.
-        // A more precise check would iterate days, but for overview this is acceptable.
         if (task.repeat && task.repeat !== 'none') {
             const start = new Date(task.date);
             const intervalEnd = viewMode === 'week' ? endOfWeek(currentDate, {weekStartsOn:1}) : endOfWeek(currentDate); // rough end
-            // If task starts before the end of the interval, it likely occurs
             return start <= intervalEnd; 
         }
         
@@ -201,7 +204,6 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
         workouts: workouts.filter(w => isInRange(w.date)),
         meals: meals.filter(m => isInRange(m.date)),
         tasks: tasks.filter(t => isTaskVisible(t)).sort((a, b) => {
-             // Basic sort, completion check logic is handled in render because it depends on view date for recurring items
              if (a.time && b.time) return a.time.localeCompare(b.time);
              return 0;
         })
@@ -211,17 +213,10 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
   // Helper to determine if a task is "done" relative to the current view
   const getTaskCompletionStatus = (task: Task) => {
       if (task.repeat && task.repeat !== 'none') {
-          // If viewing a specific day, check that specific day
           if (viewMode === 'day') {
               const dateStr = format(currentDate, 'yyyy-MM-dd');
               return task.completedDates?.includes(dateStr) ?? false;
           }
-          // If viewing week/month, "completed" is ambiguous for recurring tasks.
-          // We default to false or checking if it was done "today" if today is in range, 
-          // but for list view it's cleaner to show unchecked or disabled.
-          // Let's return false to allow checking it for "Today" if today is the anchor, or just hide check.
-          // Strategy: In week/month view, we don't show checkbox state for recurring tasks to avoid confusion,
-          // OR we check if it is completed for the `currentDate` (which acts as cursor).
           const dateStr = format(currentDate, 'yyyy-MM-dd');
           return task.completedDates?.includes(dateStr) ?? false;
       }
@@ -233,10 +228,9 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
       const totalWorkouts = filteredData.workouts.length;
       const completedTasks = filteredData.tasks.filter(t => getTaskCompletionStatus(t)).length;
       return { totalWorkouts, completedTasks };
-  }, [filteredData, currentDate, viewMode]); // Depend on currentDate/viewMode for recurring completion check
+  }, [filteredData, currentDate, viewMode]);
 
   const handleToggleTask = (id: string) => {
-    // When toggling from Dashboard, we toggle for the `currentDate` being viewed.
     const dateStr = format(currentDate, 'yyyy-MM-dd');
 
     const updatedTasks = tasks.map(t => {
@@ -390,9 +384,8 @@ const Dashboard: React.FC<DashboardProps> = ({ workouts, meals, tasks, goals, mo
                                      <div 
                                         key={item.rating} 
                                         style={{ flex: count }} 
-                                        className={`${item.bg.split(' ')[0]} relative group`} // use only the light bg color for solid bar effect, simplified logic
+                                        className={`${item.bg.split(' ')[0]} relative group`}
                                      >
-                                        {/* Simple colored block */}
                                         <div className={`absolute inset-0 opacity-50 ${item.color.replace('text', 'bg')}`}></div>
                                      </div>
                                  )

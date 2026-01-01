@@ -81,6 +81,7 @@ export interface Task {
   title: string;
   completed: boolean;
   completedDates?: string[]; // Array of ISO Date strings (YYYY-MM-DD) for recurring task completion
+  deletedDates?: string[]; // Array of ISO Date strings (YYYY-MM-DD) for recurring instances that were deleted
   date: Date; // Acts as Start Date
   endDate?: Date;
   allDay?: boolean;
