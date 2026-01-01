@@ -1,9 +1,8 @@
-
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { format, addDays, addWeeks, addMonths, isSameDay, startOfWeek, endOfWeek, eachDayOfInterval, isToday, isYesterday, isTomorrow, startOfMonth, endOfMonth, isSameMonth } from 'date-fns';
 import { de, enUS } from 'date-fns/locale';
-import { Plus, X, ChevronRight, Trash2, ChevronLeft, RotateCcw, GlassWater, ShoppingCart, Check, Utensils, ChevronDown, ChevronUp } from 'lucide-react';
-import { Meal, ShoppingItem, DailyStats, MealPrep } from '../types';
+import { Plus, ChevronRight, Trash2, ChevronLeft, RotateCcw, GlassWater, ShoppingCart, Check, Utensils, ChevronDown, ChevronUp } from 'lucide-react';
+import { Meal, ShoppingItem, DailyStats, MealPrep, NutritionGoals } from '../types';
 
 // --- Internal Helper Component for Auto-Resizing Textarea ---
 interface AutoTextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
@@ -44,13 +43,14 @@ interface NutritionProps {
   lang: 'en' | 'de';
   shoppingList: ShoppingItem[];
   onUpdateShoppingList: (items: ShoppingItem[]) => void;
+  goals: NutritionGoals;
+  onUpdateGoals: (goals: NutritionGoals) => void;
 }
 
 type ViewMode = 'day' | 'week' | 'month';
 
 const Nutrition: React.FC<NutritionProps> = ({ 
     meals, onUpdateMeals, 
-    dailyStats,
     mealPreps, onUpdateMealPreps,
     shoppingList, onUpdateShoppingList, 
     lang 
